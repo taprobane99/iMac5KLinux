@@ -9,11 +9,20 @@ fi
 
 GRUB_FILE="/etc/default/grub"
 BACKUP_FILE="/etc/default/grub.bak.$(date +%Y%m%d%H%M%S)"
-FLAGS=("amdgpu.ppfeaturemask=0xfff7bbff" "intel_iommu=on" "iommu=pt")
 
-if [[ ! -f "$GRUB_FILE" ]]; then
-    echo "Error: $GRUB_FILE not found." >&2
+MODEL=""
+if [[ -r /sys/class/dmi/id/product_name ]]; then
+    MODEL=$(< /sys/class/dmi/id/product_name)
+fi
+
+if [[ "$MODEL" != iMac* ]]; then
+    echo "Error: Unsupported hardware ('${MODEL:-unknown}'). This script is for iMac models only." >&2
     exit 1
+fi
+
+FLAGS=("intel_iommu=on" "iommu=pt")
+if [[ "$MODEL" == "iMac17,1" ]]; then
+    FLAGS=("amdgpu.ppfeaturemask=0xfff7bbff" "${FLAGS[@]}")
 fi
 
 # Create a timestamped backup
