@@ -42,14 +42,14 @@ Models confirmed working:
 
 Screen tearing artifacts down the centre of the screen are fixed on Ubuntu if you run `iMac5K-MutterTearFix-Ubuntu.sh`.
 
-## Boot environment
+## Boot logo and menu
 
 The Plymouth boot splash now supports tiled displays. On Ubuntu this can be tested using `iMac5K-PlymouthTest-Ubuntu.sh`.
 
 To fix tiny text in the GRUB menu and root shell run `iMac5K-GRUBFontSize-Ubuntu.sh`.
 
-## GPU Quirks
-To fix GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`.
+## Quirks (GPU, WiFi passwords, display brightness)
+To fix GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks.
 
 To fix max brightness to 500/600 nits (5K/4K) instead of 400/500 nits using a custom ACPI table run `iMac5K-500nitsFix.sh`.
 
@@ -74,7 +74,7 @@ After installation Ubuntu audio settings Output should say "iMac Speakers". If y
 
 For 2019 iMacs follow this guide for the firmware: https://wiki.t2linux.org/guides/wifi-bluetooth/
 
-## Wide Gamut Colour
+## P3 Wide Colour
 
 To set Ubuntu to use the wide gamut colourspace (DCI-P3) available with the iMac display run `iMac5K-WideGamutColour.sh`.
 
@@ -87,6 +87,10 @@ Ubuntu/Gnome still uses outline font hinting on HiDPI displays. Some non-GTK app
 These kernel parameters allow access to the USB ports/SD card reader/headphone jack on my Belkin TB3 Dock Pro (might work for other docks)
 
 `usbcore.autosuspend=-1`
+
+## Suspend
+
+Suspending to S3 deep sleep works on 2014-2015 iMacs. It does not work on 2017-2019 iMacs, use Automatic Screen Blank in Ubuntu settings instead.
 
 ## Running .sh scripts
 
