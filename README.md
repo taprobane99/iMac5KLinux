@@ -64,7 +64,7 @@ Note: if you have a 2017-2019 4K/5K iMac you will need to install this first: ht
 <img width="600" alt="Screenshot From 2026-11-29 19-31-27" src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" />
 <img width="600" alt="Screenshot From 2026-11-29 20-54-15" src="https://github.com/user-attachments/assets/eed75432-8a44-4677-8aa6-6ef91c7bc1cf" />
 
-After installation Ubuntu audio settings Output should say "iMac Speakers". If you want to set the master system volume to higher than 79% install the Volume Control app `sudo apt install pavucontrol` and select the Output Devices tab. If it wasn't set automatically Built-in Audio Profile must be "Analogue Surround 4.0 Output + Analogue Stereo Input" in the Volume Control Configuration tab.
+After installation Ubuntu audio settings Output should say "iMac Speakers". If you want to set the master system volume to higher than 79% open the Volume Control app and select the Output Devices tab. If it wasn't set automatically Built-in Audio Profile must be "Analogue Surround 4.0 Output + Analogue Stereo Input" in the Configuration tab.
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/9582ea63-e0ce-40f9-a59e-b0b105edfa54" />
 
