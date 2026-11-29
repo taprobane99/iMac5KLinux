@@ -55,11 +55,14 @@ To fix max brightness to 500/600 nits (5K/4K) instead of 400/500 nits using a cu
 
 To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom Command Toggle Gnome Extension (https://github.com/StorageB/custom-command-toggle). It appears in Quick Settings. It will default to power saving mode, and switch to a higher performance mode when toggled on.
 
-## Audio (4K iMac tuning coming soon)
+## Audio
 
-To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh`. Tuned on late 2015 5K iMac using the Asahi Audio method. Note: if you have a 2017-2019 4K/5K iMac you will need to install this first: https://github.com/davidjo/snd_hda_macbookpro
+To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh`. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I also phase align the tweeters with the woofers to give a better stereo image.
 
-<img width="600" alt="Screenshot From 2026-09-20 14-38-19" src="https://github.com/user-attachments/assets/9d2a066f-663d-4ba8-994f-eb8ec3fba7dd" />
+Note: if you have a 2017-2019 4K/5K iMac you will need to install this first: https://github.com/davidjo/snd_hda_macbookpro
+
+<img width="600" alt="Screenshot From 2026-11-29 19-31-27" src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" />
+<img width="600" alt="Screenshot From 2026-11-29 20-54-15" src="https://github.com/user-attachments/assets/eed75432-8a44-4677-8aa6-6ef91c7bc1cf" />
 
 You also need to install Pavucontrol `sudo apt install pavucontrol` to set 4 channels as output (Configuration tab), and set master system volume "Built-in Audio Analogue Surround 4.0" to 79% (Output Devices tab). In Ubuntu audio settings choose "iMac Speakers".
 
