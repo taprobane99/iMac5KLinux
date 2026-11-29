@@ -6,6 +6,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Get the current username and home directory
 USER_NAME=$(whoami)
 USER_HOME=$HOME
+TARGET_SINK_NAME="iMac Speakers"
+TARGET_SINK_NODE="audio_effect.iMac-convolver"
+TARGET_SINK_VOLUME="0.50"
+HW_SINK_NAME="Built-in Audio Analogue Surround 4.0"
+HW_SINK_NODE="analog-surround-40"
+HW_SINK_VOLUME="0.79"
 
 echo "--- Audio Configuration Installer ---"
 echo "Targeting user: $USER_NAME"
@@ -24,6 +30,31 @@ install_file() {
     else
         echo "Warning: Source file '$src' not found. Skipping."
     fi
+}
+
+# Function to find an Audio Sink ID by description or node.name across Sinks: and Filters:
+find_sink_id() {
+    local target_desc="$1"
+    local target_node="$2"
+    { wpctl status 2>/dev/null; wpctl status -n 2>/dev/null; } | awk -v desc="$target_desc" -v node="$target_node" '
+        /^Audio/ { in_audio = 1; section = ""; next }
+        /^[A-Z]/ && !/^Audio/ { in_audio = 0; section = "" }
+        in_audio && /Sinks:/ { section = "sinks"; next }
+        in_audio && /Filters:/ { section = "filters"; next }
+        in_audio && /(Devices:|Sources:|Streams:|Endpoints:)/ { section = ""; next }
+        section == "sinks" && ((desc != "" && index($0, desc) > 0) || (node != "" && index($0, node) > 0)) {
+            if (match($0, /[0-9]+\./)) {
+                print substr($0, RSTART, RLENGTH - 1)
+                exit
+            }
+        }
+        section == "filters" && index($0, "[Audio/Sink]") > 0 && ((node != "" && index($0, node) > 0) || (desc != "" && index($0, desc) > 0)) {
+            if (match($0, /[0-9]+\./)) {
+                print substr($0, RSTART, RLENGTH - 1)
+                exit
+            }
+        }
+    '
 }
 
 # 1. Model detection (runs first to select 4K vs 5K assets)
@@ -147,6 +178,54 @@ if [ "$REBOOT_NEEDED" -eq 1 ]; then
         echo "Please remember to restart your computer manually later."
     fi
 else
-    echo "To apply changes, restart PipeWire and WirePlumber using:"
-    echo "systemctl --user restart pipewire wireplumber"
+    echo "Restarting PipeWire and WirePlumber..."
+    SERVICES=(pipewire wireplumber)
+    if systemctl --user is-active --quiet pipewire-pulse.service 2>/dev/null; then
+        SERVICES+=(pipewire-pulse)
+    fi
+
+    if systemctl --user restart "${SERVICES[@]}"; then
+        if command -v wpctl >/dev/null 2>&1; then
+            echo "Waiting for '$TARGET_SINK_NAME' sink to become available..."
+            SINK_ID=""
+            for _ in $(seq 1 20); do
+                SINK_ID=$(find_sink_id "$TARGET_SINK_NAME" "$TARGET_SINK_NODE")
+                if [ -n "$SINK_ID" ]; then
+                    break
+                fi
+                sleep 0.5
+            done
+
+            if [ -n "$SINK_ID" ]; then
+                # Brief settle delay so WirePlumber finishes restoring hardware routes first
+                sleep 1
+                SINK_ID=$(find_sink_id "$TARGET_SINK_NAME" "$TARGET_SINK_NODE")
+                if [ -n "$SINK_ID" ] && wpctl set-default "$SINK_ID"; then
+                    echo "Switched default audio output to '$TARGET_SINK_NAME' (ID: $SINK_ID)."
+                    if wpctl set-volume "$SINK_ID" "$TARGET_SINK_VOLUME"; then
+                        echo "Set '$TARGET_SINK_NAME' (ID: $SINK_ID) volume to 50%."
+                    else
+                        echo "Warning: Failed to set '$TARGET_SINK_NAME' volume."
+                    fi
+                else
+                    echo "Warning: Failed to set '$TARGET_SINK_NAME' as the default audio output."
+                fi
+            else
+                echo "Warning: Timed out waiting for '$TARGET_SINK_NAME' to appear in PipeWire."
+                echo "Run 'wpctl status' or 'journalctl --user -u pipewire -n 30' to check for config errors."
+            fi
+
+            HW_SINK_ID=$(find_sink_id "$HW_SINK_NAME" "$HW_SINK_NODE")
+            if [ -n "$HW_SINK_ID" ] && wpctl set-volume "$HW_SINK_ID" "$HW_SINK_VOLUME"; then
+                echo "Set '$HW_SINK_NAME' (ID: $HW_SINK_ID) volume to 79%."
+            else
+                echo "Warning: Could not find or set volume on '$HW_SINK_NAME'."
+            fi
+        else
+            echo "Warning: 'wpctl' not found. Please select '$TARGET_SINK_NAME' manually in Sound Settings."
+        fi
+    else
+        echo "Warning: Failed to restart PipeWire/WirePlumber. Run manually:"
+        echo "systemctl --user restart pipewire wireplumber"
+    fi
 fi
