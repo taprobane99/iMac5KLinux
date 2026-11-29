@@ -57,7 +57,7 @@ To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom 
 
 ## Audio
 
-To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh`. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I also phase align the tweeters with the woofers to give a better stereo image.
+To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh` in the Audio folder. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I also phase align the tweeters with the woofers to give a better stereo image.
 
 Note: if you have a 2017-2019 4K/5K iMac you will need to install this first: https://github.com/davidjo/snd_hda_macbookpro
 
@@ -109,3 +109,5 @@ Please add contributions via opening an Issue. There are sure to be other iMac q
 ## Credit
 
 Thanks to the AI-assisted (Claude) discovery at https://github.com/mcirsta/linux-imac-5k/tree/pro1-apple5k-logging which I used to generate my 1,500 line kernel 7.0 patch. My new kernel 7.3 patch is reduced to 50 lines with a combination of human-editing and AI suggestions (Google Gemini). Thanks to Timur Kristóf, https://github.com/MarkPronkin/, and https://github.com/ahmadtv for input, code review, feedback. The Retina 4K/5K patch is in the process of being upstreamed to the mainline Linux kernel.
+
+Thanks to Asahai Audio from which I adapted my speaker tuning: https://github.com/AsahiLinux/asahi-audio
