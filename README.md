@@ -1,6 +1,6 @@
 ## 4K/5K DKMS Module
 
-<img width="600" alt="Screenshot From 2026-10-21 22-34-27" src="https://github.com/user-attachments/assets/dfa67778-5760-4ba8-979a-ed5703acc53f" />
+<img width="600" alt="Screenshot From 2026-11-30 16-51-30" src="https://github.com/user-attachments/assets/71fd6bff-e384-430e-ba5f-52f6830236e0" />
 
 Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the existing Linux kernel. This ca. 50 line patch properly activates the Retina 4K/5K tiling mode that is used in macOS. This is in the process of being submitted upstream.
 
@@ -11,7 +11,7 @@ Works on Ubuntu 26.04 LTS and 26.10. May work on Mint, Zorin, and other Debian d
 
 Works on all Retina 4K/5K iMacs except the 2020 iMac and iMacs with VEGA GPUs.
 
-Needs 1.3GB Disk Space and 4-6 minutes compile time.
+Needs 1.3GB Disk Space and 5-6 minutes compile time.
 
 Models confirmed working:
 
