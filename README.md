@@ -1,17 +1,17 @@
-## 5K Kernel
+## 4K/5K DKMS Module
 
 <img width="600" alt="Screenshot From 2026-10-21 22-34-27" src="https://github.com/user-attachments/assets/dfa67778-5760-4ba8-979a-ed5703acc53f" />
 
 Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the existing Linux kernel. This ca. 50 line patch properly activates the Retina 4K/5K tiling mode that is used in macOS. This is in the process of being submitted upstream.
 
-Simple one-click script `iMac5K-KernelInstall.sh` to download, build, and install 5K Kernel on iMacs, alongside your existing kernel. You need to install
+Simple one-click script `iMac5K-DKMSModule-Install.sh` to download, build, and install iMac tiling support as a DKMS Module on iMacs. You need to install
 the normal OS first e.g. https://ubuntu.com/download/desktop
 
 Works on Ubuntu 26.04 LTS and 26.10. May work on Mint, Zorin, and other Debian distros. Kernel 7.3+ and Mesa 26.3+ recommended.
 
 Works on all Retina 4K/5K iMacs except the 2020 iMac and iMacs with VEGA GPUs.
 
-Needs 7GB Disk Space and 50-70 minutes compile time.
+Needs 1.3GB Disk Space and 4-6 minutes compile time.
 
 Models confirmed working:
 
