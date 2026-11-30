@@ -1,6 +1,6 @@
 #!/bin/bash
 # Exit immediately if a command exits with a non-zero status
-set -e 
+set -e
 
 echo "=== Starting Mutter Tear Fix Installation ==="
 
@@ -21,7 +21,7 @@ GNOME_VERSION=$(gnome-shell --version | awk '{print $3}' | cut -d. -f1)
 echo "-> Detected GNOME major version: $GNOME_VERSION"
 
 if [ "$GNOME_VERSION" = "51" ]; then
-    MUTTER_BRANCH="tiletear-v2s2-51.1-rubin"
+    MUTTER_BRANCH="tiletear-v2-main-review"
 else
     MUTTER_BRANCH="tiletear-v2-50.1-rubin"
 fi
@@ -40,10 +40,9 @@ ninja -C build
 echo "-> Installing Mutter system-wide..."
 sudo ninja -C build install
 
-echo "-> Enabling TILE_EN=1 in ~/.profile..."
-if ! grep -q "TILE_EN=1" ~/.profile; then
-    echo 'export TILE_EN=1' >> ~/.profile
-fi
+echo "-> Enabling TILE_EN=1 system-wide in /etc/environment.d/99-mutter-tile.conf..."
+sudo mkdir -p /etc/environment.d
+echo 'TILE_EN=1' | sudo tee /etc/environment.d/99-mutter-tile.conf
 
 echo "=== Installation Complete ==="
 echo "Please reboot your system to load the experimental compositor."
