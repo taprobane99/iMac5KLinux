@@ -59,6 +59,8 @@ To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom 
 
 To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh` in the Audio folder. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I also phase align the tweeters with the woofers to give a better stereo image. The crossover betwen the tweeters and woofers is also set correctly.
 
+These tuning files are compatible with late 2015-2020 5K iMacs (excluding iMac Pro), and 2017-2019 4K iMacs. They won't work on other models as the speaker designs are physically different.
+
 Note: if you have a 2017-2019 4K/5K iMac you will need to install this first: https://github.com/davidjo/snd_hda_macbookpro
 
 <img width="600" alt="Screenshot From 2026-11-29 19-31-27" src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" />
