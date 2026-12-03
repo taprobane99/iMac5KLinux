@@ -70,6 +70,8 @@ After installation Ubuntu audio settings Output should say "iMac Speakers". If y
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/9582ea63-e0ce-40f9-a59e-b0b105edfa54" />
 
+Crosstalk cancellation algorithms have less effect on iMacs due to the downfiring speaker design, however if you install EasyEffects (https://flathub.org/en/apps/com.github.wwmm.easyeffects) and add the Crosstalk Cancellation Effect it will subtly improve some audio tracks. This is based on the Recursive Ambiophonic Crosstalk Elimination (RACE) technique which may be similar to how macOS cancels crosstalk.
+
 ## WiFi
 
 Late 2015-2017 iMacs with the Broadcom 43602 Wifi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, effectively doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
