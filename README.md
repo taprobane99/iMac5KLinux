@@ -76,6 +76,10 @@ After installation Ubuntu audio settings Output should say "iMac Speakers". If y
 
 For 2019 iMacs follow this guide for the firmware: https://wiki.t2linux.org/guides/wifi-bluetooth/
 
+## iGPU
+
+Run the scripts in the iGPU folder to use the intel GPU in 2017-2019 iMacs for VP9 video decoding/encoding. Esepcially useful for hardware video acceleration in Youtube. Needs Kernel 7.3+ and Mesa 26.3+.
+
 ## P3 Wide Colour
 
 To set Ubuntu to use the wide gamut colourspace (DCI-P3) available with the iMac display run `iMac5K-WideGamutColour.sh`.
