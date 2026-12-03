@@ -2,7 +2,7 @@
 
 <img width="600" alt="Screenshot From 2026-11-30 16-51-30" src="https://github.com/user-attachments/assets/71fd6bff-e384-430e-ba5f-52f6830236e0" />
 
-Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the existing Linux kernel. This ca. 50 line patch properly activates the Retina 4K/5K tiling mode that is used in macOS. This is in the process of being submitted upstream.
+Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the existing Linux kernel. This ca. 50 line patch properly activates the Retina 4K/5K tiling mode that is used in macOS. This is in the process of being submitted upstream to the mainline kernel.
 
 Simple one-click script `iMac5K-DKMSModule-Install.sh` to download, build, and install iMac tiling support as a DKMS Module on iMacs. You need to install
 the normal OS first e.g. https://ubuntu.com/download/desktop
@@ -48,8 +48,8 @@ The Plymouth boot splash now supports tiled displays. On Ubuntu this can be test
 
 To fix tiny text in the GRUB menu and root shell run `iMac5K-GRUBFontSize-Ubuntu.sh`.
 
-## Quirks (GPU, WiFi passwords, display brightness)
-To fix GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks.
+## Quirks (GPU, WiFi passwords, Bluetooth, display brightness)
+To fix GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks, or Bluetooth isn't available.
 
 To fix max brightness to 500/600 nits (5K/4K) instead of 400/500 nits using a custom ACPI table run `iMac5K-500nitsFix.sh`.
 
@@ -70,15 +70,15 @@ After installation Ubuntu audio settings Output should say "iMac Speakers". If y
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/9582ea63-e0ce-40f9-a59e-b0b105edfa54" />
 
-## Wifi
+## WiFi
 
-2015-2017 4K/5K iMacs with the Broadcom 43602 Wifi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, effectively doubling wifi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
+2015-2017 4K/5K iMacs with the Broadcom 43602 Wifi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, effectively doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
 
 For 2019 iMacs follow this guide for the firmware: https://wiki.t2linux.org/guides/wifi-bluetooth/
 
 ## iGPU
 
-Run the scripts in the iGPU folder to use the intel GPU in 2017-2019 iMacs for VP9 video decoding/encoding. Esepcially useful for hardware video acceleration in Youtube. Needs Kernel 7.3+ and Mesa 26.3+.
+Run the scripts in the iGPU folder to use the intel GPU in 2017-2019 iMacs for VP9 video decoding/encoding. Especially useful for hardware video acceleration in YouTube. Needs Kernel 7.3+ and Mesa 26.3+.
 
 ## P3 Wide Colour
 
@@ -92,7 +92,7 @@ Ubuntu/Gnome still uses outline font hinting on HiDPI displays. Some non-GTK app
 
 These kernel parameters allow access to the USB ports/SD card reader/headphone jack on my Belkin TB3 Dock Pro (might work for other docks)
 
-`usbcore.autosuspend=-1`
+``
 
 ## Suspend
 
@@ -112,12 +112,8 @@ drag the .sh file into a terminal window and press enter
 - https://github.com/aunetx/blur-my-shell for Liquid Glass
 - https://github.com/kem-a/kiwi-kemma for making Ubuntu/Gnome feel at home for Mac users
 
-## Contributions
+## Credits
 
-Please add contributions via opening an Issue. There are sure to be other iMac quirks not listed here.
+Thanks to the AI-assisted (Claude) discovery at https://github.com/mcirsta/linux-imac-5k/tree/pro1-apple5k-logging which I used to generate my 1,500 line kernel 7.0 patch. My new kernel 7.3 patch is reduced to 50 lines with a combination of human-editing and AI suggestions (Google Gemini). Thanks to Timur Kristóf, https://github.com/MarkPronkin/, and https://github.com/ahmadtv for input, code review, feedback.
 
-## Credit
-
-Thanks to the AI-assisted (Claude) discovery at https://github.com/mcirsta/linux-imac-5k/tree/pro1-apple5k-logging which I used to generate my 1,500 line kernel 7.0 patch. My new kernel 7.3 patch is reduced to 50 lines with a combination of human-editing and AI suggestions (Google Gemini). Thanks to Timur Kristóf, https://github.com/MarkPronkin/, and https://github.com/ahmadtv for input, code review, feedback. The Retina 4K/5K patch is in the process of being upstreamed to the mainline Linux kernel.
-
-Thanks to Asahai Audio from which I adapted my speaker tuning: https://github.com/AsahiLinux/asahi-audio
+Thanks to Asahi Audio from which I adapted my speaker tuning: https://github.com/AsahiLinux/asahi-audio. Thanks to Andreas Heider for the EFI binary to unlock Apple iGPUs https://github.com/0xbb/apple_set_os.efi.
