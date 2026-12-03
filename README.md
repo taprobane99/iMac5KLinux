@@ -9,7 +9,7 @@ the normal OS first e.g. https://ubuntu.com/download/desktop
 
 Works on Ubuntu 26.04 LTS and 26.10. May work on Mint, Zorin, and other Debian distros. Kernel 7.3+ and Mesa 26.3+ recommended.
 
-Works on all Retina 4K/5K iMacs except the 2020 iMac and iMacs with VEGA GPUs.
+Works on all Retina iMacs except the 2020 iMac and iMacs with VEGA GPUs.
 
 Needs 1.3GB Disk Space and 5-6 minutes compile time.
 
@@ -48,7 +48,7 @@ The Plymouth boot splash now supports tiled displays. On Ubuntu this can be test
 
 To fix tiny text in the GRUB menu and root shell run `iMac5K-GRUBFontSize-Ubuntu.sh`.
 
-## Quirks (GPU, WiFi passwords, Bluetooth, display brightness)
+## Quirks (GPU, WiFi passwords, Bluetooth, Display Brightness)
 To fix GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks, or Bluetooth isn't available.
 
 To fix max brightness to 500/600 nits (5K/4K) instead of 400/500 nits using a custom ACPI table run `iMac5K-500nitsFix.sh`.
@@ -59,7 +59,7 @@ To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom 
 
 To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh` in the Audio folder. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I phase align the tweeters with the woofers to bring the stereo image forwards. The crossover between the tweeters and woofers is also set correctly.
 
-These tuning files are compatible with late 2015-2020 5K iMacs (excluding iMac Pro), and 2017-2019 4K iMacs. They won't work on other models as the speaker designs are physically different.
+These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro). They won't work on other models as the speaker designs are physically different.
 
 Note: if you have a 2017-2019 4K/5K iMac you will need to install this first: https://github.com/davidjo/snd_hda_macbookpro
 
@@ -72,7 +72,7 @@ After installation Ubuntu audio settings Output should say "iMac Speakers". If y
 
 ## WiFi
 
-2015-2017 4K/5K iMacs with the Broadcom 43602 Wifi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, effectively doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
+Late 2015-2017 iMacs with the Broadcom 43602 Wifi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, effectively doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
 
 For 2019 iMacs follow this guide for the firmware: https://wiki.t2linux.org/guides/wifi-bluetooth/
 
