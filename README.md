@@ -74,6 +74,8 @@ Crosstalk cancellation algorithms have less effect on iMacs due to the downfirin
 
 <img width="600" alt="Screenshot From 2026-12-03 23-31-09" src="https://github.com/user-attachments/assets/b8b4f15e-4aef-4ad2-a54f-de614aabf414" />
 
+For working microphone and headphone socket on late 2015 5K iMac, run `build-cs420x-imac171-dkms.sh` in the Audio folder.
+
 ## WiFi
 
 Late 2015-2017 iMacs with the Broadcom 43602 Wifi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, effectively doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
