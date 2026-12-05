@@ -70,7 +70,7 @@ After installation Ubuntu audio settings Output should say "iMac Speakers". If y
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/9582ea63-e0ce-40f9-a59e-b0b105edfa54" />
 
-Crosstalk cancellation algorithms have less effect on iMacs due to the downfiring speaker design, however if you install EasyEffects (https://flathub.org/en/apps/com.github.wwmm.easyeffects) and add the Crosstalk Cancellation Effect it will subtly improve some audio tracks. This is based on the Recursive Ambiophonic Crosstalk Elimination (RACE) technique which may be similar to how macOS cancels crosstalk.
+Crosstalk cancellation algorithms have less effect on iMacs due to the downfiring speaker design, however if you install EasyEffects (https://flathub.org/en/apps/com.github.wwmm.easyeffects) and add the Crosstalk Canceller Effect it will subtly improve some audio tracks. This is based on the Recursive Ambiophonic Crosstalk Elimination (RACE) technique which may be similar to how macOS cancels crosstalk.
 
 <img width="600" alt="Screenshot From 2026-12-03 23-31-09" src="https://github.com/user-attachments/assets/b8b4f15e-4aef-4ad2-a54f-de614aabf414" />
 
@@ -116,7 +116,7 @@ drag the .sh file into a terminal window and press enter
 - https://github.com/taranovegor/mbpfan for Fan Control with EMA smoothing
 (add curve = 45:3,65:7,74:18,82:32,88:50,94:75,100:100 and min_fan1_speed = 850 to etc/mbpfan.conf)
 - https://github.com/aunetx/blur-my-shell for Liquid Glass
-- https://github.com/kem-a/kiwi-kemma for making Ubuntu/Gnome feel at home for Mac users
+- https://github.com/kem-a/kiwi-kemma for adding some macOS features to Ubuntu
 
 ## Credits
 
