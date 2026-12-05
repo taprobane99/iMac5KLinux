@@ -49,9 +49,9 @@ The Plymouth boot splash now supports tiled displays. On Ubuntu this can be test
 To fix tiny text in the GRUB menu and root shell run `iMac5K-GRUBFontSize-Ubuntu.sh`.
 
 ## Quirks (GPU, WiFi passwords, Bluetooth, Display Brightness)
-To fix GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks, or Bluetooth isn't available.
+To fix a GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks, or Bluetooth isn't available.
 
-To fix max brightness to 500/600 nits (5K/4K) instead of 400/500 nits using a custom ACPI table run `iMac5K-500nitsFix.sh`.
+To fix brightness to the macOS max of 500/600 nits (5K/4K) instead of 400/500 nits run `iMac5K-500nitsFix.sh` (this installs a custom ACPI table).
 
 To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom Command Toggle Gnome Extension (https://github.com/StorageB/custom-command-toggle). It appears in Quick Settings. It will default to power saving mode, and switch to a higher performance mode when toggled on.
 
