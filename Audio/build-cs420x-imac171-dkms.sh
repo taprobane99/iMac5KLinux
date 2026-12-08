@@ -1,173 +1,353 @@
-#!/bin/sh
-# build-cs420x-imac171-dkms.sh
-# Installs a DKMS package for iMac17,1 (0x106b:0x8200) CS4206 audio that
-# fetches matching kernel source + private HDA headers and applies cs420x.patch
-# automatically on every kernel upgrade.
+#!/bin/bash
 
-set -eu
+# Resolve script directory so relative paths work regardless of where the script is invoked from
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-PKG_NAME="snd-hda-codec-cs420x-imac171"
-PKG_VER="1.0"
-KSRC_VER=""
-TARGET_KVER=$(uname -r)
-DKMS_SRC="/usr/src/${PKG_NAME}-${PKG_VER}"
-SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-PATCH_FILE="${SCRIPT_DIR}/cs420x.patch"
-TARBALL=""
-UNINSTALL=0
+# Get the current username and home directory
+USER_NAME=$(whoami)
+USER_HOME=$HOME
 
-usage() {
-    cat <<'EOF'
-Usage: sudo ./build-cs420x-imac171-dkms.sh [OPTIONS]
+TARGET_PROFILE="output:analog-surround-40+input:analog-stereo"
+TARGET_PROFILE_LABEL="Analogue Surround 4.0 Output + Analogue Stereo Input"
+TARGET_SINK_NAME="iMac Speakers"
+TARGET_SINK_NODE="audio_effect.iMac-convolver"
+TARGET_SINK_VOLUME="0.50"
+HW_SINK_NAME="Built-in Audio Analogue Surround 4.0"
+HW_SINK_NODE="analog-surround-40"
+HW_SINK_VOLUME="1.0"
 
-Options:
-  --ksrc VER        Override upstream source version (default: auto-detected)
-  --kver KVER       Target installed kernel version (default: uname -r)
-  --tarball PATH    Use an existing linux-X.Y*.tar.xz instead of downloading
-  --patch PATH      Path to external patch file (default: ./cs420x.patch)
-  --uninstall       Remove the DKMS module and source tree cleanly
-  -h, --help        Show this help
-EOF
+echo "--- Audio Configuration Installer ---"
+echo "Targeting user: $USER_NAME"
+echo "Targeting home: $USER_HOME"
+echo "-------------------------------------"
+
+# Function to copy files and create directories
+install_file() {
+    local src=$1
+    local dest=$2
+
+    if [ -f "$src" ]; then
+        echo "Installing $(basename "$src") to $dest..."
+        mkdir -p "$(dirname "$dest")"
+        cp "$src" "$dest"
+    else
+        echo "Warning: Source file '$src' not found. Skipping."
+    fi
 }
 
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --ksrc)      shift; KSRC_VER="${1:-}" ;;
-        --kver)      shift; TARGET_KVER="${1:-}" ;;
-        --tarball)   shift; TARBALL="${1:-}" ;;
-        --patch)     shift; PATCH_FILE="${1:-}" ;;
-        --uninstall) UNINSTALL=1 ;;
-        -h|--help)   usage; exit 0 ;;
-        *)           printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 1 ;;
-    esac
-    shift
-done
+# Find PCI ALSA device ID, profile index, and whether the 4.0 profile is already active
+find_profile_info() {
+    command -v pw-dump >/dev/null 2>&1 || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
 
-[ "$(id -u)" -eq 0 ] || { printf 'Run this script with sudo.\n' >&2; exit 1; }
+    pw-dump 2>/dev/null | python3 -c '
+import json, sys
 
-if [ "$UNINSTALL" -eq 1 ]; then
-    printf 'Removing DKMS package %s/%s...\n' "$PKG_NAME" "$PKG_VER"
-    dkms remove -m "$PKG_NAME" -v "$PKG_VER" --all 2>/dev/null || true
-    rm -rf "$DKMS_SRC"
-    depmod -a "$TARGET_KVER"
-    printf 'Removed. Stock module path: %s\n' "$(modinfo -k "$TARGET_KVER" -n snd-hda-codec-cs420x 2>/dev/null || echo unknown)"
-    exit 0
-fi
+target = sys.argv[1]
+try:
+    objs = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
 
-[ -f "$PATCH_FILE" ] || { printf 'Patch file not found: %s\n' "$PATCH_FILE" >&2; exit 1; }
-[ -z "$TARBALL" ] || [ -f "$TARBALL" ] || { printf 'Tarball not found: %s\n' "$TARBALL" >&2; exit 1; }
-[ -z "$TARBALL" ] || TARBALL=$(readlink -f "$TARBALL")
-
-# 1. Install build prerequisites if missing
-MISSING_PKGS=""
-command -v dkms >/dev/null 2>&1  || MISSING_PKGS="$MISSING_PKGS dkms"
-command -v make >/dev/null 2>&1  || MISSING_PKGS="$MISSING_PKGS build-essential"
-command -v curl >/dev/null 2>&1  || MISSING_PKGS="$MISSING_PKGS curl"
-command -v xz >/dev/null 2>&1    || MISSING_PKGS="$MISSING_PKGS xz-utils"
-command -v patch >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS patch"
-[ -d "/lib/modules/${TARGET_KVER}/build" ] || MISSING_PKGS="$MISSING_PKGS linux-headers-${TARGET_KVER}"
-
-if [ -n "$MISSING_PKGS" ]; then
-    printf 'Installing missing packages:%s\n' "$MISSING_PKGS"
-    apt-get update
-    # shellcheck disable=SC2086
-    apt-get install -y $MISSING_PKGS
-fi
-
-# 2. Reset any previous DKMS installation and copy patch
-dkms remove -m "$PKG_NAME" -v "$PKG_VER" --all 2>/dev/null || true
-rm -rf "$DKMS_SRC"
-mkdir -p "$DKMS_SRC"
-cp "$PATCH_FILE" "${DKMS_SRC}/cs420x.patch"
-
-# 3. Generate DKMS PRE_BUILD hook (runs automatically on every kernel upgrade)
-cat <<'EOF' > "${DKMS_SRC}/prepare.sh"
-#!/bin/sh
-set -eu
-
-KVER="$1"
-KDIR="$2"
-CACHE_DIR="/var/cache/cs420x-imac171"
-
-mm() { printf '%s' "${1%%-*}" | cut -d. -f1,2; }
-
-KVER_MM=$(mm "$KVER")
-KSRC_VER="${CS420X_KSRC_VER:-$(make -s --no-print-directory -C "$KDIR" kernelversion 2>/dev/null || true)}"
-[ -n "$KSRC_VER" ] || KSRC_VER="${KVER%%-*}"
-KSRC_VER="${KSRC_VER%.0}"
-
-[ "$(mm "$KSRC_VER")" = "$KVER_MM" ] || {
-    printf 'ERROR: Source %s does not match kernel %s (ABI mismatch).\n' "$KSRC_VER" "$KVER" >&2
-    exit 1
+for obj in objs:
+    if obj.get("type") != "PipeWire:Interface:Device":
+        continue
+    info = obj.get("info") or {}
+    props = info.get("props") or {}
+    if props.get("media.class") != "Audio/Device":
+        continue
+    dev_name = props.get("device.name", "")
+    if not dev_name.startswith("alsa_card.pci-"):
+        continue
+    params = info.get("params") or {}
+    active = params.get("Profile") or []
+    active_name = active[0].get("name", "") if active and isinstance(active[0], dict) else ""
+    for prof in params.get("EnumProfile") or []:
+        if prof.get("name") == target and prof.get("available") != "no":
+            already = "1" if active_name == target else "0"
+            print(obj["id"], prof["index"], already)
+            sys.exit(0)
+' "$1"
 }
 
-TARBALL="${CS420X_TARBALL:-}"
-if [ -z "$TARBALL" ]; then
-    mkdir -p "$CACHE_DIR"
-    VERS="$KSRC_VER"
-    [ "$KSRC_VER" = "$KVER_MM" ] || VERS="$KSRC_VER $KVER_MM"
-    for v in $VERS; do
-        TARBALL="${CACHE_DIR}/linux-${v}.tar.xz"
-        [ -f "$TARBALL" ] && break
-        URL="https://cdn.kernel.org/pub/linux/kernel/v${v%%.*}.x/linux-${v}.tar.xz"
-        printf 'Downloading %s...\n' "$URL"
-        if curl -fL -o "${TARBALL}.part" "$URL"; then
-            mv "${TARBALL}.part" "$TARBALL"
-            break
+# Find an Audio Sink ID by description or node.name across Sinks: and Filters:
+find_sink_id() {
+    local target_desc="$1"
+    local target_node="$2"
+    { wpctl status 2>/dev/null; wpctl status -n 2>/dev/null; } | awk -v desc="$target_desc" -v node="$target_node" '
+        /^Audio/ { in_audio = 1; section = ""; next }
+        /^[A-Z]/ && !/^Audio/ { in_audio = 0; section = "" }
+        in_audio && /Sinks:/ { section = "sinks"; next }
+        in_audio && /Filters:/ { section = "filters"; next }
+        in_audio && /(Devices:|Sources:|Streams:|Endpoints:)/ { section = ""; next }
+        section == "sinks" && ((desc != "" && index($0, desc) > 0) || (node != "" && index($0, node) > 0)) {
+            if (match($0, /[0-9]+\./)) {
+                print substr($0, RSTART, RLENGTH - 1)
+                exit
+            }
+        }
+        section == "filters" && index($0, "[Audio/Sink]") > 0 && ((node != "" && index($0, node) > 0) || (desc != "" && index($0, desc) > 0)) {
+            if (match($0, /[0-9]+\./)) {
+                print substr($0, RSTART, RLENGTH - 1)
+                exit
+            }
+        }
+    '
+}
+
+# 1. Model detection (runs first to select 4K vs 5K assets)
+PRODUCT_NAME=$(cat /sys/class/dmi/id/product_name 2>/dev/null || sudo dmidecode -s system-product-name 2>/dev/null || echo "")
+PRODUCT_NAME=$(echo "$PRODUCT_NAME" | xargs)
+
+case "$PRODUCT_NAME" in
+    # Retina 4K 21.5-inch iMacs: Late 2015 (16,2), 2017 (18,2), 2019 (19,2)
+    iMac16,2|iMac18,2|iMac19,2)
+        IMAC_TYPE="4K"
+        CONF_FILE="4KiMacAudio.conf"
+        FIR_SUBDIR="4K-FIRs"
+        ;;
+    # Retina 5K 27-inch iMacs: 2014/2015 (15,1), Late 2015 (17,1), 2017 (18,3), 2019 (19,1)
+    iMac15,1|iMac17,1|iMac18,3|iMac19,1)
+        IMAC_TYPE="5K"
+        CONF_FILE="5KiMacAudio.conf"
+        FIR_SUBDIR="5K-FIRs"
+        ;;
+    *)
+        echo "Error: Unsupported or unrecognized iMac model '${PRODUCT_NAME:-unknown}'."
+        echo "Supported 4K iMacs: iMac16,2, iMac18,2, iMac19,2"
+        echo "Supported 5K iMacs: iMac15,1, iMac17,1, iMac18,3, iMac19,1"
+        exit 1
+        ;;
+esac
+
+echo "Detected $IMAC_TYPE iMac: $PRODUCT_NAME"
+
+# 2. Prerequisite driver checks
+if [[ "$PRODUCT_NAME" =~ ^iMac(18,2|18,3|19,1|19,2)$ ]]; then
+    echo "----------------------------------------------------------------------"
+    echo "NOTICE: Detected 2017 or 2019 $IMAC_TYPE iMac ($PRODUCT_NAME)."
+    echo "This model requires the custom audio driver from:"
+    echo "https://github.com/davidjo/snd_hda_macbookpro"
+    echo "----------------------------------------------------------------------"
+    read -rp "Have you already installed the snd_hda_macbookpro driver? [y/N]: " driver_installed
+    if [[ ! "$driver_installed" =~ ^[Yy]$ ]]; then
+        echo "Please install snd_hda_macbookpro first, then re-run this script. Exiting."
+        exit 1
+    fi
+elif [ "$PRODUCT_NAME" = "iMac17,1" ]; then
+    echo "----------------------------------------------------------------------"
+    echo "NOTICE: Detected Late 2015 $IMAC_TYPE iMac ($PRODUCT_NAME)."
+    echo "This model requires the custom audio driver from:"
+    echo "https://github.com/taprobane99/iMac5KLinux#driver"
+    echo "----------------------------------------------------------------------"
+    read -rp "Have you already installed the custom audio driver? [y/N]: " driver_installed
+    if [[ ! "$driver_installed" =~ ^[Yy]$ ]]; then
+        echo "Please install the custom audio driver first, then re-run this script. Exiting."
+        exit 1
+    fi
+fi
+
+# 3. Check and install required LV2 plugin packages (Debian/Ubuntu)
+REQUIRED_PKGS=("bankstown-lv2" "lsp-plugins-lv2" "pavucontrol")
+MISSING_PKGS=()
+
+if command -v apt-get >/dev/null 2>&1; then
+    for pkg in "${REQUIRED_PKGS[@]}"; do
+        if ! dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
+            MISSING_PKGS+=("$pkg")
         fi
-        rm -f "${TARBALL}.part"
-        TARBALL=""
     done
-    [ -n "$TARBALL" ] || { printf 'ERROR: Failed to fetch kernel source for %s.\n' "$KVER" >&2; exit 1; }
+
+    if [ ${#MISSING_PKGS[@]} -gt 0 ]; then
+        echo "Installing missing LV2 packages: ${MISSING_PKGS[*]}..."
+        sudo apt-get update && sudo apt-get install -y "${MISSING_PKGS[@]}"
+    else
+        echo "Required LV2 packages (${REQUIRED_PKGS[*]}) are already installed."
+    fi
+else
+    echo "Warning: 'apt-get' not found. Please install ${REQUIRED_PKGS[*]} manually."
 fi
 
-TOP_DIR=$(tar -tJf "$TARBALL" 2>/dev/null | head -n 1 | cut -d/ -f1)
-[ "$(mm "${TOP_DIR#linux-}")" = "$KVER_MM" ] || {
-    printf 'ERROR: Tarball %s (%s) does not match kernel %s.\n' "$TARBALL" "${TOP_DIR:-bad}" "$KVER" >&2
-    exit 1
+# 4. User-level PipeWire Config (remove legacy iMacAudio.conf if present)
+PW_CONF_DIR="$USER_HOME/.config/pipewire/pipewire.conf.d"
+LEGACY_CONF="$PW_CONF_DIR/iMacAudio.conf"
+
+if [ -f "$LEGACY_CONF" ]; then
+    echo "Removing legacy config $LEGACY_CONF..."
+    rm -f "$LEGACY_CONF"
+fi
+
+install_file "$SCRIPT_DIR/$CONF_FILE" "$PW_CONF_DIR/$CONF_FILE"
+
+# 5. User-level WirePlumber Configs (no-pause + priority ordering for auto-switching)
+WP_CONF_DIR="$USER_HOME/.config/wireplumber/wireplumber.conf.d"
+mkdir -p "$WP_CONF_DIR"
+
+echo "Installing 50-nopause.conf to $WP_CONF_DIR/50-nopause.conf..."
+cat <<'EOF' > "$WP_CONF_DIR/50-nopause.conf"
+wireplumber.settings = {
+  linking.pause-playback = false
 }
-
-rm -rf sound
-tar --wildcards -xJf "$TARBALL" --strip-components=1 \
-    "${TOP_DIR}/sound/hda/codecs/cirrus/cs420x.c" \
-    "${TOP_DIR}/sound/hda/common/*.h" \
-    "${TOP_DIR}/sound/hda/codecs/*.h"
-
-patch -p1 -N -l < cs420x.patch
-EOF
-chmod +x "${DKMS_SRC}/prepare.sh"
-
-# 4. Generate out-of-tree Kbuild Makefile and dkms.conf
-printf 'KDIR ?= /lib/modules/$(shell uname -r)/build\n\nobj-m := snd-hda-codec-cs420x.o\nsnd-hda-codec-cs420x-y := sound/hda/codecs/cirrus/cs420x.o\n\nccflags-y += -I$(src)/sound/hda/common -I$(src)/sound/hda/codecs -I$(src)/sound/hda/codecs/cirrus\n\nall:\n\t$(MAKE) -C $(KDIR) M=$(CURDIR) modules\n\nclean:\n\t$(MAKE) -C $(KDIR) M=$(CURDIR) clean\n' \
-    > "${DKMS_SRC}/Makefile"
-
-cat <<EOF > "${DKMS_SRC}/dkms.conf"
-PACKAGE_NAME="${PKG_NAME}"
-PACKAGE_VERSION="${PKG_VER}"
-BUILT_MODULE_NAME[0]="snd-hda-codec-cs420x"
-DEST_MODULE_LOCATION[0]="/updates/dkms"
-AUTOINSTALL="yes"
-PRE_BUILD="prepare.sh \${kernelver} \${kernel_source_dir}"
-MAKE[0]="make KDIR=\${kernel_source_dir} all"
-CLEAN="make KDIR=\${kernel_source_dir} clean"
 EOF
 
-# 5. Build and install via DKMS
-printf 'Building and installing DKMS module for kernel %s...\n' "$TARGET_KVER"
-dkms add -m "$PKG_NAME" -v "$PKG_VER"
-CS420X_KSRC_VER="$KSRC_VER" CS420X_TARBALL="$TARBALL" \
-    dkms build -m "$PKG_NAME" -v "$PKG_VER" -k "$TARGET_KVER"
-dkms install -m "$PKG_NAME" -v "$PKG_VER" -k "$TARGET_KVER" --force
-depmod -a "$TARGET_KVER"
+echo "Installing 51-imac-priorities.conf to $WP_CONF_DIR/51-imac-priorities.conf..."
+cat <<'EOF' > "$WP_CONF_DIR/51-imac-priorities.conf"
+monitor.alsa.rules = [
+  {
+    matches = [
+      { node.name = "~alsa_output\\.pci-.*\\.analog-stereo$" }
+      { node.name = "~alsa_output\\.pci-.*\\.iec958-stereo$" }
+    ]
+    actions = {
+      update-props = {
+        priority.session = 2000
+      }
+    }
+  }
+]
+EOF
 
-# 6. Post-install verification & modprobe override check
-printf '\n=== Installed Module ===\n'
-dkms status "$PKG_NAME"
-modinfo -k "$TARGET_KVER" -n snd-hda-codec-cs420x
+# 6. User-level ALSA Card Profile overrides for automatic TOSLINK switching (iMac17,1)
+if [ "$PRODUCT_NAME" = "iMac17,1" ]; then
+    ACP_SYS_PATHS="/usr/share/alsa-card-profile/mixer/paths"
+    ACP_USER_PATHS="$USER_HOME/.config/alsa-card-profile/mixer/paths"
 
-if grep -rnE "model=imac27|imac171-hda\.fw" /etc/modprobe.d/ 2>/dev/null; then
-    printf '\nWARNING: Remove or comment out the model=imac27 / patch= line(s) above so\n'
-    printf 'SND_PCI_QUIRK(0x106b, 0x8200) auto-selects CS420X_IMAC171 on load.\n'
+    if [ -f "$ACP_SYS_PATHS/analog-output-speaker.conf" ] && [ -f "$ACP_SYS_PATHS/analog-output.conf.common" ]; then
+        echo "Installing TOSLINK alsa-card-profile overrides to $ACP_USER_PATHS..."
+        mkdir -p "$ACP_USER_PATHS"
+
+        cat <<'EOF' > "$ACP_USER_PATHS/iec958-stereo-output.conf"
+[Element IEC958]
+switch = mute
+
+[Jack SPDIF]
+state.plugged = yes
+state.unplugged = no
+EOF
+
+        cp "$ACP_SYS_PATHS/analog-output.conf.common" "$ACP_USER_PATHS/analog-output.conf.common"
+        cp "$ACP_SYS_PATHS/analog-output-speaker.conf" "$ACP_USER_PATHS/analog-output-speaker.conf"
+
+        if ! grep -Fq "[Jack SPDIF]" "$ACP_USER_PATHS/analog-output-speaker.conf"; then
+            cat <<'EOF' >> "$ACP_USER_PATHS/analog-output-speaker.conf"
+
+[Jack SPDIF]
+state.plugged = no
+state.unplugged = unknown
+EOF
+        fi
+    else
+        echo "Warning: System alsa-card-profile paths not found in '$ACP_SYS_PATHS'. Skipping TOSLINK overrides."
+    fi
 fi
 
-printf '\nDone. Reboot (or stop PipeWire and reload snd_hda_codec_cs420x) to activate.\n'
+# 7. System-level FIR/IRS files (Requires sudo)
+IRS_DIR="/usr/share/imac-audio"
+FIR_DIR="$SCRIPT_DIR/$FIR_SUBDIR"
+echo "Preparing to install system-level FIR files from $FIR_SUBDIR..."
+
+if [ -d "$FIR_DIR" ]; then
+    sudo mkdir -p "$IRS_DIR"
+
+    shopt -s nullglob nocaseglob
+    wav_files=("$FIR_DIR"/*.wav)
+    shopt -u nullglob nocaseglob
+
+    if [ ${#wav_files[@]} -gt 0 ]; then
+        for irs_file in "${wav_files[@]}"; do
+            filename=$(basename "$irs_file")
+            echo "Installing $FIR_SUBDIR/$filename to $IRS_DIR/$filename..."
+            sudo cp "$irs_file" "$IRS_DIR/$filename"
+        done
+    else
+        echo "Warning: No .wav files found in '$FIR_DIR'. Skipping."
+    fi
+else
+    echo "Warning: Source directory '$FIR_DIR' not found. Skipping."
+fi
+
+echo "-------------------------------------"
+echo "Installation complete!"
+echo "Restarting PipeWire and WirePlumber..."
+
+SERVICES=(pipewire wireplumber)
+if systemctl --user is-active --quiet pipewire-pulse.service 2>/dev/null; then
+    SERVICES+=(pipewire-pulse)
+fi
+
+if systemctl --user restart "${SERVICES[@]}"; then
+    if command -v wpctl >/dev/null 2>&1; then
+        echo "Checking Built-in Audio for profile '$TARGET_PROFILE_LABEL'..."
+        PROFILE_INFO=""
+        for _ in $(seq 1 20); do
+            PROFILE_INFO=$(find_profile_info "$TARGET_PROFILE")
+            if [ -n "$PROFILE_INFO" ]; then
+                break
+            fi
+            sleep 0.5
+        done
+
+        if [ -n "$PROFILE_INFO" ]; then
+            read -r DEV_ID PROFILE_IDX ALREADY_ACTIVE <<< "$PROFILE_INFO"
+            if [ "$ALREADY_ACTIVE" = "1" ]; then
+                echo "Built-in Audio (ID: $DEV_ID) is already set to '$TARGET_PROFILE_LABEL'."
+            elif wpctl set-profile "$DEV_ID" "$PROFILE_IDX"; then
+                echo "Set Built-in Audio (ID: $DEV_ID) profile to '$TARGET_PROFILE_LABEL' (index: $PROFILE_IDX)."
+            else
+                echo "Warning: Failed to set Built-in Audio profile to '$TARGET_PROFILE_LABEL'."
+            fi
+        else
+            echo "Note: Profile '$TARGET_PROFILE_LABEL' is not currently active (headphones or TOSLINK may be plugged in)."
+        fi
+
+        echo "Waiting for '$TARGET_SINK_NAME' and '$HW_SINK_NAME' sinks..."
+        SINK_ID=""
+        HW_SINK_ID=""
+        for _ in $(seq 1 20); do
+            SINK_ID=$(find_sink_id "$TARGET_SINK_NAME" "$TARGET_SINK_NODE")
+            HW_SINK_ID=$(find_sink_id "$HW_SINK_NAME" "$HW_SINK_NODE")
+            if [ -n "$SINK_ID" ] && { [ -n "$HW_SINK_ID" ] || [ -z "$PROFILE_INFO" ]; }; then
+                break
+            fi
+            sleep 0.5
+        done
+
+        # Brief settle delay so WirePlumber finishes restoring hardware routes first
+        sleep 1
+        SINK_ID=$(find_sink_id "$TARGET_SINK_NAME" "$TARGET_SINK_NODE")
+        HW_SINK_ID=$(find_sink_id "$HW_SINK_NAME" "$HW_SINK_NODE")
+
+        if command -v pw-metadata >/dev/null 2>&1; then
+            pw-metadata -n default -d 0 default.configured.audio.sink >/dev/null 2>&1 || true
+            echo "Cleared pinned default audio sink so WirePlumber auto-switches between Speakers, Headphones, and TOSLINK."
+        else
+            echo "Warning: 'pw-metadata' not found. Clear default.configured.audio.sink manually if auto-switching does not trigger."
+        fi
+
+        if [ -n "$SINK_ID" ]; then
+            if wpctl set-volume "$SINK_ID" "$TARGET_SINK_VOLUME"; then
+                echo "Set '$TARGET_SINK_NAME' (ID: $SINK_ID) volume to 50%."
+            else
+                echo "Warning: Failed to set '$TARGET_SINK_NAME' volume."
+            fi
+        else
+            echo "Warning: Timed out waiting for '$TARGET_SINK_NAME' to appear in PipeWire."
+            echo "Run 'wpctl status' or 'journalctl --user -u pipewire -n 30' to check for config errors."
+        fi
+
+        if [ -n "$HW_SINK_ID" ]; then
+            if wpctl set-volume "$HW_SINK_ID" "$HW_SINK_VOLUME"; then
+                echo "Set '$HW_SINK_NAME' (ID: $HW_SINK_ID) volume to 100%."
+            else
+                echo "Warning: Failed to set volume on '$HW_SINK_NAME'."
+            fi
+        elif [ -n "$PROFILE_INFO" ]; then
+            echo "Warning: Could not find '$HW_SINK_NAME' to set volume."
+        fi
+    else
+        echo "Warning: 'wpctl' not found. Use the Volume Control app to set the profile and volumes manually."
+    fi
+else
+    echo "Warning: Failed to restart PipeWire/WirePlumber. Run manually:"
+    echo "systemctl --user restart pipewire wireplumber"
+fi
