@@ -1,6 +1,6 @@
 ## 4K/5K DKMS Module
 
-<img width="600" alt="Screenshot From 2026-11-30 16-51-30" src="https://github.com/user-attachments/assets/71fd6bff-e384-430e-ba5f-52f6830236e0" />
+<img width="60%" alt="Screenshot From 2026-11-30 16-51-30" src="https://github.com/user-attachments/assets/71fd6bff-e384-430e-ba5f-52f6830236e0" />
 
 Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the existing Linux kernel. This ca. 50 line patch properly activates the Retina 4K/5K tiling mode that is used in macOS. This has been accepted upstream for the 7.5 kernel release.
 
@@ -120,7 +120,7 @@ Suspending to S3 deep sleep works on 2014-2015 iMacs. It does not work on 2017-2
 Right-click>Properties>Executable as Program should be ticked, then
 drag the .sh file into a terminal window and press enter
 
-<img width="400" alt="image" src="https://github.com/user-attachments/assets/ad442b19-3122-4767-83d9-adaa47f8be8d" />
+<img width="49%" alt="image" src="https://github.com/user-attachments/assets/ad442b19-3122-4767-83d9-adaa47f8be8d" />
 
 ## Other nice things for your iMac
 
