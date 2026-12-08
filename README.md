@@ -2,7 +2,7 @@
 
 <img width="600" alt="Screenshot From 2026-11-30 16-51-30" src="https://github.com/user-attachments/assets/71fd6bff-e384-430e-ba5f-52f6830236e0" />
 
-Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the existing Linux kernel. This ca. 50 line patch properly activates the Retina 4K/5K tiling mode that is used in macOS. This is in the process of being submitted upstream to the mainline kernel.
+Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the existing Linux kernel. This ca. 50 line patch properly activates the Retina 4K/5K tiling mode that is used in macOS. This has been accepted upstream for the 7.5 kernel release.
 
 Simple one-click script `iMac5K-DKMSModule-Install.sh` to download, build, and install iMac tiling support as a DKMS Module on iMacs. You need to install
 the normal OS first e.g. https://ubuntu.com/download/desktop
@@ -40,51 +40,53 @@ Models confirmed working:
 
 ## Screen tearing
 
-Screen tearing artifacts down the centre of the screen are fixed on Ubuntu if you run `iMac5K-MutterTearFix-Ubuntu.sh`.
+Screen tearing artifacts down the centre of the screen are fixed if you run `iMac5K-MutterTearFix-Ubuntu.sh`.
 
 ## Boot logo and menu
 
-The Plymouth boot splash now supports tiled displays. On Ubuntu this can be tested using `iMac5K-PlymouthTest-Ubuntu.sh`.
+The Plymouth boot splash now supports tiled displays. This can be tested using `iMac5K-PlymouthTest-Ubuntu.sh`.
 
 To fix tiny text in the GRUB menu and root shell run `iMac5K-GRUBFontSize-Ubuntu.sh`.
 
 ## Quirks (GPU, WiFi passwords, Bluetooth, Display Brightness)
 To fix a GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks, or Bluetooth isn't available.
 
-To fix brightness to the macOS max of 500/600 nits (5K/4K) instead of 400/500 nits run `iMac5K-500nitsFix.sh` (this installs a custom ACPI table).
+To raise max brightness to the macOS level of 500/600 nits (5K/4K) instead of 400/500 nits run `iMac5K-500nitsFix.sh` (this installs a custom ACPI table).
 
 To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom Command Toggle Gnome Extension (https://github.com/StorageB/custom-command-toggle). It appears in Quick Settings. It will default to power saving mode, and switch to a higher performance mode when toggled on.
 
 ## Audio
 
-To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh` in the Audio folder. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I phase align the tweeters with the woofers to bring the stereo image forwards. The crossover between the tweeters and woofers is also set correctly.
+### Driver
 
-These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro). They won't work on other models as the speaker designs are physically different.
-
-Note: if you have a 2017-2019 4K/5K iMac you will need to install this first: https://github.com/davidjo/snd_hda_macbookpro
-
-<img width="600" alt="Screenshot From 2026-11-29 19-31-27" src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" />
-<img width="600" alt="Screenshot From 2026-11-29 20-54-15" src="https://github.com/user-attachments/assets/eed75432-8a44-4677-8aa6-6ef91c7bc1cf" />
+For late 2015 iMacs run `build-cs420x-imac171-dkms.sh` in the Audio folder. For 2017-2019 iMacs install this: https://github.com/davidjo/snd_hda_macbookpro
 
 After installation Ubuntu audio settings Output should say "iMac Speakers". If you want to set the master system volume to higher than 79% open the Volume Control app and select the Output Devices tab. If it wasn't set automatically Built-in Audio Profile must be "Analogue Surround 4.0 Output + Analogue Stereo Input" in the Configuration tab.
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/9582ea63-e0ce-40f9-a59e-b0b105edfa54" />
 
+### DSP
+
+To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh` in the Audio folder. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I phase align the tweeters with the woofers to bring the stereo image forwards. The crossover between the tweeters and woofers is also set correctly.
+
+These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro). They won't work on other models as the speaker designs are physically different.
+
+<img width="600" alt="Screenshot From 2026-11-29 19-31-27" src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" />
+<img width="600" alt="Screenshot From 2026-11-29 20-54-15" src="https://github.com/user-attachments/assets/eed75432-8a44-4677-8aa6-6ef91c7bc1cf" />
+
 Crosstalk cancellation algorithms have less effect on iMacs due to the downfiring speaker design, however if you install EasyEffects (https://flathub.org/en/apps/com.github.wwmm.easyeffects) and add the Crosstalk Canceller Effect it will subtly improve some audio tracks. This is based on the Recursive Ambiophonic Crosstalk Elimination (RACE) technique which may be similar to how macOS cancels crosstalk.
 
 <img width="600" alt="Screenshot From 2026-12-03 23-31-09" src="https://github.com/user-attachments/assets/b8b4f15e-4aef-4ad2-a54f-de614aabf414" />
 
-For working microphone and headphone socket on late 2015 5K iMac, run `build-cs420x-imac171-dkms.sh` in the Audio folder.
-
 ## WiFi
 
-Late 2015-2017 iMacs with the Broadcom 43602 Wifi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, effectively doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
+Late 2015-2017 iMacs with the Broadcom 43602 WiFi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
 
 For 2019 iMacs follow this guide for the firmware: https://wiki.t2linux.org/guides/wifi-bluetooth/
 
 ## iGPU
 
-Run the scripts in the iGPU folder to use the intel GPU in 2017-2019 iMacs for VP9 video decoding/encoding. Especially useful for hardware video acceleration in YouTube. Needs Kernel 7.3+ and Mesa 26.3+.
+Run the scripts in the iGPU folder to use the integrated GPU in 2017-2019 iMacs for VP9 video decoding/encoding. Useful for hardware video acceleration in YouTube. Needs Kernel 7.3+ and Mesa 26.3+.
 
 ## P3 Wide Colour
 
@@ -92,7 +94,7 @@ To set Ubuntu to use the wide gamut colourspace (DCI-P3) available with the iMac
 
 ## Font Rendering
 
-Ubuntu/Gnome still uses outline font hinting on HiDPI displays. Some non-GTK apps still apply subpixel-antialiasing, and font hinting on HiDPI displays. To fix these problems run `iMac5K-FontRenderingFix.sh`.
+Ubuntu still uses outline font hinting on HiDPI displays. Some non-GTK apps still apply subpixel-antialiasing and font hinting on HiDPI displays. To fix these problems run `iMac5K-FontRenderingFix.sh`.
 
 ## Belkin Thunderbolt dock USB ports
 
@@ -102,7 +104,7 @@ These kernel parameters allow access to the USB ports/SD card reader/headphone j
 
 ## Suspend
 
-Suspending to S3 deep sleep works on 2014-2015 iMacs. It does not work on 2017-2019 iMacs, use Automatic Screen Blank in Ubuntu settings instead.
+Suspending to S3 deep sleep works on 2014-2015 iMacs. It does not work on 2017-2019 iMacs - use Automatic Screen Blank in Ubuntu settings instead.
 
 ## Running .sh scripts
 
