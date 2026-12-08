@@ -59,7 +59,7 @@ To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom 
 
 ### Driver
 
-For late 2015 iMacs run `build-cs420x-imac171-dkms.sh` in the Audio folder. For 2017-2019 iMacs install this: https://github.com/davidjo/snd_hda_macbookpro
+For late 2015 iMacs with the Cirrus CS4206 controller run `build-cs420x-imac171-dkms.sh` in the Audio folder. For 2017-2019 iMacs with the Cirrus CS8409 controller install this: https://github.com/davidjo/snd_hda_macbookpro
 
 After installation Ubuntu audio settings Output should say "iMac Speakers". If it wasn't set automatically, Built-in Audio Profile must be "Analogue Surround 4.0 Output + Analogue Stereo Input" in the Configuration tab of the Volume Control app.
 
