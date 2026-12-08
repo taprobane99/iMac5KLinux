@@ -65,16 +65,27 @@ After installation Ubuntu audio settings Output should say "iMac Speakers". If i
 
 ### DSP
 
-To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh` in the Audio folder. Tuned on 2017 4K iMac (red) and late 2015 5K iMac (green) using an enhancement of the Asahi Audio method where I phase align the tweeters with the woofers to bring the stereo image forwards. The crossover between the tweeters and woofers is also set correctly.
+To install Speaker tuning (flat frequency response +/- 4dB) I made by hand using a UMIK-1 measurement microphone run `iMacAudioInstall.sh` in the Audio folder. Tuned using an enhancement of the Asahi Audio method where I phase align the tweeters with the woofers to bring the stereo image forwards. The crossover between the tweeters and woofers is also set correctly.
 
 These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro). They won't work on other models as the speaker designs are physically different.
 
-<img width="600" alt="Screenshot From 2026-11-29 19-31-27" src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" />
-<img width="600" alt="Screenshot From 2026-11-29 20-54-15" src="https://github.com/user-attachments/assets/eed75432-8a44-4677-8aa6-6ef91c7bc1cf" />
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" alt="Screenshot From 2026-11-29 19-31-27" /><br>
+      <sub><b>Flat response (tuned on 2017 4K iMac)</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="https://github.com/user-attachments/assets/eed75432-8a44-4677-8aa6-6ef91c7bc1cf" alt="Screenshot From 2026-11-29 20-54-15" /><br>
+      <sub><b>Flat response (tuned on late 2015 5K iMac)</b></sub>
+    </td>
+  </tr>
+</table>
+<br>
 
 Crosstalk cancellation algorithms have less effect on iMacs due to the downfiring speaker design, however if you install EasyEffects (https://flathub.org/en/apps/com.github.wwmm.easyeffects) and add the Crosstalk Canceller Effect it will subtly improve some audio tracks. This is based on the Recursive Ambiophonic Crosstalk Elimination (RACE) technique which may be similar to how macOS cancels crosstalk.
 
-<img width="600" alt="Screenshot From 2026-12-03 23-31-09" src="https://github.com/user-attachments/assets/b8b4f15e-4aef-4ad2-a54f-de614aabf414" />
+<img width="49%" alt="Screenshot From 2026-12-03 23-31-09" src="https://github.com/user-attachments/assets/b8b4f15e-4aef-4ad2-a54f-de614aabf414" />
 
 ## WiFi
 
