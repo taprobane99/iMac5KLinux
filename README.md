@@ -61,9 +61,7 @@ To control GPU power mode `GPU-ToggleButton.ini` can be loaded in to the Custom 
 
 For late 2015 iMacs run `build-cs420x-imac171-dkms.sh` in the Audio folder. For 2017-2019 iMacs install this: https://github.com/davidjo/snd_hda_macbookpro
 
-After installation Ubuntu audio settings Output should say "iMac Speakers". If you want to set the master system volume to higher than 79% open the Volume Control app and select the Output Devices tab. If it wasn't set automatically Built-in Audio Profile must be "Analogue Surround 4.0 Output + Analogue Stereo Input" in the Configuration tab.
-
-<img width="600" alt="image" src="https://github.com/user-attachments/assets/9582ea63-e0ce-40f9-a59e-b0b105edfa54" />
+After installation Ubuntu audio settings Output should say "iMac Speakers". If it wasn't set automatically, Built-in Audio Profile must be "Analogue Surround 4.0 Output + Analogue Stereo Input" in the Configuration tab of the Volume Control app.
 
 ### DSP
 
