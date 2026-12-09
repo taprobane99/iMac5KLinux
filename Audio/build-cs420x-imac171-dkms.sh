@@ -12,7 +12,7 @@ KSRC_VER=""
 TARGET_KVER=$(uname -r)
 DKMS_SRC="/usr/src/${PKG_NAME}-${PKG_VER}"
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-PATCH_FILE="${SCRIPT_DIR}/cs420x.patch"
+PATCH_FILE="${SCRIPT_DIR}/cs420x-complete.patch"
 TARBALL=""
 UNINSTALL=0
 
@@ -24,7 +24,7 @@ Options:
   --ksrc VER        Override upstream source version (default: auto-detected)
   --kver KVER       Target installed kernel version (default: uname -r)
   --tarball PATH    Use an existing linux-X.Y*.tar.xz instead of downloading
-  --patch PATH      Path to external patch file (default: ./cs420x.patch)
+  --patch PATH      Path to external patch file (default: ./cs420x-complete.patch)
   --uninstall       Remove the DKMS module and source tree cleanly
   -h, --help        Show this help
 EOF
