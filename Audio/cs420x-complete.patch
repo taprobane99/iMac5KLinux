@@ -14,38 +14,26 @@
  #include <linux/pci.h>
  #include <sound/tlv.h>
  #include <sound/hda_codec.h>
-@@ -31,13 +38,42 @@ struct cs_spec {
+@@ -31,13 +38,30 @@ struct cs_spec {
  	/* for MBP SPDIF control */
  	int (*spdif_sw_put)(struct snd_kcontrol *kcontrol,
  			    struct snd_ctl_elem_value *ucontrol);
 +
 +	/* for iMac17,1 shared pin 0x0a/0x0d and ACPI Mikey headset support */
-+	struct hda_codec *codec;
-+	struct mutex imac171_lock;
-+	struct mutex imac171_mikey_lock;
-+	struct delayed_work imac171_hs_work;
-+	struct work_struct imac171_irq_work;
-+	struct delayed_work imac171_click_work;
-+	struct snd_jack *imac171_hp_jack;
-+	struct snd_jack *imac171_spdif_jack;
-+	struct snd_jack *imac171_hs_mic_jack;
-+	struct input_dev *imac171_input;
-+	atomic_t imac171_gpe_enabled;
-+	bool imac171_has_mikey;
-+	bool imac171_gpe_installed;
-+	bool imac171_mikey_probed;
-+	bool imac171_mikey_awake;
-+	bool imac171_hp_present;
-+	bool imac171_spdif_present;
-+	bool imac171_hs_mic_present;
-+	bool imac171_center_down;
-+	unsigned long imac171_click_deadline;
-+	unsigned int imac171_tone_key;
-+	unsigned int imac171_hold_key;
-+	u8 imac171_click_cnt;
-+	u8 imac171_input_src; /* 0=Internal Mic (0x0e), 1=Headset Mic (0x0d) */
-+	u8 imac171_hs_boost;  /* 0..3 (0..+30 dB) on pin 0x0d */
-+	u8 imac171_amp[2][2]; /* [0]=spk, [1]=hp; HDA amp byte (vol | mute) */
++	struct imac171_state {
++		struct hda_codec *codec;
++		struct mutex lock, mikey_lock;
++		struct delayed_work hs_work, click_work;
++		struct work_struct irq_work;
++		struct snd_jack *hp_jack, *spdif_jack, *mic_jack;
++		struct input_dev *idev;
++		atomic_t gpe_on;
++		unsigned long click_deadline;
++		u16 tone_key, hold_key;
++		u8 clicks, in_src, boost, amp[2][2]; /* [0]=spk, [1]=hp */
++		bool has_mikey, gpe_ok, probed, awake;
++		bool hp, spdif, hs_mic, center_down;
++	} imac;
  };
  
  /* available models with CS420x */
@@ -57,7 +45,7 @@
  	CS420X_GPIO_13,
  	CS420X_GPIO_23,
  	CS420X_MBP101,
-@@ -272,6 +308,8 @@ static int cs_init(struct hda_codec *codec)
+@@ -272,6 +296,8 @@ static int cs_init(struct hda_codec *codec)
  		init_input_coef(codec);
  		init_digital_coef(codec);
  	}
@@ -66,7 +54,7 @@
 +
  	return 0;
  }
-@@ -323,6 +361,7 @@ static const struct hda_model_fixup cs420x_models[] = {
+@@ -323,6 +349,7 @@ static const struct hda_model_fixup cs420x_models[] = {
  	{ .id = CS420X_MBP53, .name = "mbp53" },
  	{ .id = CS420X_MBP55, .name = "mbp55" },
  	{ .id = CS420X_IMAC27, .name = "imac27" },
@@ -74,7 +62,7 @@
  	{ .id = CS420X_IMAC27_122, .name = "imac27_122" },
  	{ .id = CS420X_APPLE, .name = "apple" },
  	{ .id = CS420X_MBP101, .name = "mbp101" },
-@@ -347,6 +386,7 @@ static const struct hda_quirk cs420x_fixup_tbl[] = {
+@@ -347,6 +374,7 @@ static const struct hda_quirk cs420x_fixup_tbl[] = {
  	SND_PCI_QUIRK(0x106b, 0x2800, "MacBookPro 10,1", CS420X_MBP101),
  	SND_PCI_QUIRK(0x106b, 0x5600, "MacBookAir 5,2", CS420X_MBP81),
  	SND_PCI_QUIRK(0x106b, 0x5b00, "MacBookAir 4,2", CS420X_MBA42),
@@ -82,7 +70,7 @@
  	SND_PCI_QUIRK_VENDOR(0x106b, "Apple", CS420X_APPLE),
  	{} /* terminator */
  };
-@@ -462,7 +502,865 @@ static void cs420x_fixup_gpio_23(struct hda_codec *codec,
+@@ -462,7 +490,706 @@ static void cs420x_fixup_gpio_23(struct hda_codec *codec,
  			spec->gpio_eapd_hp | spec->gpio_eapd_speaker;
  	}
  }
@@ -91,656 +79,552 @@
 +#define IMAC171_DAC_0DB		0x73	/* 0 dB offset on CS4206 DAC 0x03 */
 +#define IMAC171_CTL_HP		0x01
 +#define IMAC171_CTL_SW		0x02
-+#define IMAC171_MKY_H1EN	"\\_SB.PCI0.SBUS.BUS0.MKY0.H1EN"
-+#define IMAC171_SBUS_SWRB	"\\_SB.PCI0.SBUS.SWRB"
-+#define IMAC171_SBUS_SRDB	"\\_SB.PCI0.SBUS.SRDB"
-+#define IMAC171_CD3282_ADDR	0x72	/* 8-bit shifted 0x39 */
-+#define IMAC171_TS3A8235_ADDR	0x76	/* 8-bit shifted 0x3b */
-+#define IMAC171_MKY_GPE		0x37	/* DSDT MKY0.H1IN */
++#define IMAC171_CTL_BOOST	0x04
++#define IMAC171_TLV_ACCESS	(SNDRV_CTL_ELEM_ACCESS_READWRITE | \
++				 SNDRV_CTL_ELEM_ACCESS_TLV_READ)
++#define IMAC171_H1EN		"\\_SB.PCI0.SBUS.BUS0.MKY0.H1EN"
++#define IMAC171_SWRB		"\\_SB.PCI0.SBUS.SWRB"
++#define IMAC171_SRDB		"\\_SB.PCI0.SBUS.SRDB"
++#define IMAC171_CD		0x72	/* CD3282 (8-bit shifted 0x39) */
++#define IMAC171_TS		0x76	/* TS3A8235 (8-bit shifted 0x3b) */
++#define IMAC171_GPE		0x37	/* DSDT MKY0.H1IN */
 +#define IMAC171_CLICK_MS	350
-+#define IMAC171_SEEK_REPEAT_MS	250
++#define IMAC171_SEEK_MS		250
++
++static inline struct imac171_state *to_imac171(struct hda_codec *c)
++{
++	return &((struct cs_spec *)c->spec)->imac;
++}
 +
 +static const DECLARE_TLV_DB_SCALE(imac171_dac_tlv, -5750, 50, 0);
 +static const DECLARE_TLV_DB_SCALE(imac171_boost_tlv, 0, 1000, 0);
 +
-+static bool imac171_has_mikey_acpi(void)
++static void imac171_notify_src(struct hda_codec *codec)
 +{
-+#if IS_ENABLED(CONFIG_ACPI)
-+	return acpi_has_method(NULL, IMAC171_MKY_H1EN) &&
-+	       acpi_has_method(NULL, IMAC171_SBUS_SWRB) &&
-+	       acpi_has_method(NULL, IMAC171_SBUS_SRDB);
-+#else
-+	return false;
-+#endif
-+}
++	struct snd_kcontrol *k = snd_hda_find_mixer_ctl(codec, "Input Source");
 +
-+static void imac171_mky_set_enable(bool en)
-+{
-+#if IS_ENABLED(CONFIG_ACPI)
-+	acpi_execute_simple_method(NULL, IMAC171_MKY_H1EN, en ? 1 : 0);
-+#endif
-+}
-+
-+static int imac171_sbus_write(u8 addr, u8 reg, u8 val)
-+{
-+#if IS_ENABLED(CONFIG_ACPI)
-+	union acpi_object argv[3] = {
-+		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = addr } },
-+		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = reg } },
-+		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = val } },
-+	};
-+	struct acpi_object_list args = { .count = 3, .pointer = argv };
-+	unsigned long long ret = 0;
-+	acpi_status st;
-+
-+	st = acpi_evaluate_integer(NULL, IMAC171_SBUS_SWRB, &args, &ret);
-+	return (ACPI_SUCCESS(st) && ret == 1) ? 0 : -EIO;
-+#else
-+	return -ENODEV;
-+#endif
-+}
-+
-+static int imac171_sbus_read(u8 addr, u8 reg)
-+{
-+#if IS_ENABLED(CONFIG_ACPI)
-+	union acpi_object argv[2] = {
-+		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = addr } },
-+		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = reg } },
-+	};
-+	struct acpi_object_list args = { .count = 2, .pointer = argv };
-+	unsigned long long ret = 0xffff;
-+	acpi_status st;
-+
-+	st = acpi_evaluate_integer(NULL, IMAC171_SBUS_SRDB, &args, &ret);
-+	return (ACPI_SUCCESS(st) && ret <= 0xff) ? (int)ret : -EIO;
-+#else
-+	return -ENODEV;
-+#endif
-+}
-+
-+static void imac171_tap_key(struct input_dev *idev, unsigned int key)
-+{
-+	input_report_key(idev, key, 1);
-+	input_sync(idev);
-+	input_report_key(idev, key, 0);
-+	input_sync(idev);
-+}
-+
-+static void imac171_arm_click_work(struct cs_spec *spec, unsigned int ms)
-+{
-+	unsigned long delay = msecs_to_jiffies(ms);
-+
-+	spec->imac171_click_deadline = jiffies + delay;
-+	mod_delayed_work(system_dfl_wq, &spec->imac171_click_work, delay);
-+}
-+
-+static void imac171_click_work_fn(struct work_struct *work)
-+{
-+	static const unsigned int keys[] = {
-+		KEY_PLAYPAUSE, KEY_NEXTSONG, KEY_PREVIOUSSONG,
-+	};
-+	struct cs_spec *spec = container_of(work, struct cs_spec,
-+					    imac171_click_work.work);
-+	struct input_dev *idev = spec->imac171_input;
-+	u8 idx;
-+
-+	if (!atomic_read(&spec->imac171_gpe_enabled) || !idev)
-+		return;
-+
-+	guard(mutex)(&spec->imac171_mikey_lock);
-+	if (time_before(jiffies, spec->imac171_click_deadline))
-+		return;
-+
-+	if (spec->imac171_hold_key) {
-+		if (!spec->imac171_center_down) {
-+			spec->imac171_hold_key = 0;
-+			return;
-+		}
-+		imac171_tap_key(idev, spec->imac171_hold_key);
-+		imac171_arm_click_work(spec, IMAC171_SEEK_REPEAT_MS);
-+		return;
-+	}
-+	if (!spec->imac171_click_cnt)
-+		return;
-+
-+	if (spec->imac171_center_down && spec->imac171_click_cnt >= 2) {
-+		spec->imac171_hold_key = (spec->imac171_click_cnt == 2) ?
-+			KEY_FASTFORWARD : KEY_REWIND;
-+		spec->imac171_click_cnt = 0;
-+		imac171_tap_key(idev, spec->imac171_hold_key);
-+		imac171_arm_click_work(spec, IMAC171_SEEK_REPEAT_MS);
-+		return;
-+	}
-+
-+	idx = min_t(u8, spec->imac171_click_cnt, ARRAY_SIZE(keys)) - 1;
-+	spec->imac171_click_cnt = 0;
-+	imac171_tap_key(idev, keys[idx]);
-+}
-+
-+static void imac171_handle_center_event(struct cs_spec *spec, int reg0d)
-+{
-+	struct input_dev *idev = spec->imac171_input;
-+
-+	if (reg0d & 0x40) {
-+		if (spec->imac171_tone_key) {
-+			input_report_key(idev, spec->imac171_tone_key, 0);
-+			spec->imac171_tone_key = 0;
-+			input_sync(idev);
-+		}
-+		if (!spec->imac171_center_down) {
-+			spec->imac171_center_down = true;
-+			if (spec->imac171_click_cnt < 3)
-+				spec->imac171_click_cnt++;
-+			imac171_arm_click_work(spec, IMAC171_CLICK_MS);
-+		}
-+		/* Unmask Center release (0x80) while held */
-+		if (!(reg0d & 0x80))
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x08, 0x20);
-+	}
-+
-+	if (reg0d & 0x80) {
-+		imac171_sbus_write(IMAC171_CD3282_ADDR, 0x08, 0xa0);
-+		if (!spec->imac171_center_down)
-+			return;
-+		spec->imac171_center_down = false;
-+		if (spec->imac171_hold_key) {
-+			cancel_delayed_work(&spec->imac171_click_work);
-+			spec->imac171_hold_key = 0;
-+		} else if (spec->imac171_click_cnt >= 3) {
-+			cancel_delayed_work(&spec->imac171_click_work);
-+			spec->imac171_click_cnt = 0;
-+			imac171_tap_key(idev, KEY_PREVIOUSSONG);
-+		} else if (spec->imac171_click_cnt) {
-+			imac171_arm_click_work(spec, IMAC171_CLICK_MS);
-+		}
-+	}
-+}
-+
-+static void imac171_release_keys(struct cs_spec *spec)
-+{
-+	struct input_dev *idev = spec->imac171_input;
-+
-+	spec->imac171_center_down = false;
-+	spec->imac171_click_cnt = 0;
-+	spec->imac171_hold_key = 0;
-+
-+	if (idev && spec->imac171_tone_key) {
-+		input_report_key(idev, spec->imac171_tone_key, 0);
-+		spec->imac171_tone_key = 0;
-+		input_sync(idev);
-+	}
-+}
-+
-+static void imac171_mikey_enable_irq(struct cs_spec *spec)
-+{
-+	if (!spec->imac171_gpe_installed || !spec->imac171_input)
-+		return;
-+
-+	scoped_guard(mutex, &spec->imac171_mikey_lock) {
-+		imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0d);
-+		imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0e);
-+		/* Unmask Center press (0x40) + Vol+/Vol- press/rel (0x1f) */
-+		imac171_sbus_write(IMAC171_CD3282_ADDR, 0x08, 0xa0);
-+		imac171_sbus_write(IMAC171_CD3282_ADDR, 0x09, 0xff);
-+	}
-+
-+	if (!atomic_xchg(&spec->imac171_gpe_enabled, 1)) {
-+#if IS_ENABLED(CONFIG_ACPI)
-+		acpi_clear_gpe(NULL, IMAC171_MKY_GPE);
-+		acpi_enable_gpe(NULL, IMAC171_MKY_GPE);
-+#endif
-+	}
-+}
-+
-+static void imac171_mikey_disable_irq(struct cs_spec *spec)
-+{
-+	if (!atomic_xchg(&spec->imac171_gpe_enabled, 0))
-+		return;
-+
-+#if IS_ENABLED(CONFIG_ACPI)
-+	acpi_disable_gpe(NULL, IMAC171_MKY_GPE);
-+#endif
-+	cancel_work_sync(&spec->imac171_irq_work);
-+	cancel_delayed_work_sync(&spec->imac171_click_work);
-+
-+	guard(mutex)(&spec->imac171_mikey_lock);
-+	imac171_sbus_write(IMAC171_CD3282_ADDR, 0x08, 0xff);
-+	imac171_sbus_write(IMAC171_CD3282_ADDR, 0x09, 0xff);
-+	imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0d);
-+	imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0e);
-+	imac171_release_keys(spec);
-+}
-+
-+static void imac171_mikey_sleep(struct cs_spec *spec)
-+{
-+	imac171_mikey_disable_irq(spec);
-+	guard(mutex)(&spec->imac171_mikey_lock);
-+	imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x03, 0xcb);
-+	imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x02, 0x01);
-+	imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x04, 0x18);
-+	imac171_mky_set_enable(false);
-+}
-+
-+#if IS_ENABLED(CONFIG_ACPI)
-+static u32 imac171_gpe_handler(acpi_handle gpe_device, u32 gpe_number,
-+			       void *ctx)
-+{
-+	struct cs_spec *spec = ctx;
-+
-+	if (atomic_read(&spec->imac171_gpe_enabled))
-+		queue_work(system_dfl_wq, &spec->imac171_irq_work);
-+	return ACPI_INTERRUPT_HANDLED;
-+}
-+#endif
-+
-+static void imac171_irq_work_fn(struct work_struct *work)
-+{
-+	struct cs_spec *spec = container_of(work, struct cs_spec,
-+					    imac171_irq_work);
-+	struct input_dev *idev = spec->imac171_input;
-+	int i, reg0d;
-+
-+	if (!atomic_read(&spec->imac171_gpe_enabled) || !idev)
-+		return;
-+
-+	scoped_guard(mutex, &spec->imac171_mikey_lock) {
-+		for (i = 0; i < 8; i++) {
-+			if (!atomic_read(&spec->imac171_gpe_enabled))
-+				return;
-+			imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0e);
-+			reg0d = imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0d);
-+			if (reg0d < 0) {
-+				msleep(20);
-+				break;
-+			}
-+			if (!reg0d)
-+				break;
-+
-+			if (reg0d & 0xc0)
-+				imac171_handle_center_event(spec, reg0d);
-+			if ((reg0d & 0x03) && !spec->imac171_tone_key) {
-+				unsigned int key = (reg0d & 0x02) ?
-+					KEY_VOLUMEUP : KEY_VOLUMEDOWN;
-+
-+				spec->imac171_tone_key = key;
-+				input_report_key(idev, key, 1);
-+				input_sync(idev);
-+			}
-+			if ((reg0d & 0x10) && spec->imac171_tone_key) {
-+				input_report_key(idev, spec->imac171_tone_key,
-+						 0);
-+				spec->imac171_tone_key = 0;
-+				input_sync(idev);
-+			}
-+		}
-+	}
-+
-+#if IS_ENABLED(CONFIG_ACPI)
-+	if (atomic_read(&spec->imac171_gpe_enabled))
-+		acpi_finish_gpe(NULL, IMAC171_MKY_GPE);
-+#endif
-+}
-+
-+static void imac171_notify_input_src(struct hda_codec *codec)
-+{
-+	struct snd_kcontrol *kctl = snd_hda_find_mixer_ctl(codec,
-+							   "Input Source");
-+
-+	if (kctl)
-+		snd_ctl_notify(codec->card, SNDRV_CTL_EVENT_MASK_VALUE,
-+			       &kctl->id);
++	if (k)
++		snd_ctl_notify(codec->card, SNDRV_CTL_EVENT_MASK_VALUE, &k->id);
 +}
 +
 +static void imac171_sync_dac(struct hda_codec *codec)
 +{
-+	struct cs_spec *spec = codec->spec;
-+	const u8 *amp = spec->imac171_amp[spec->imac171_hp_present];
++	struct imac171_state *im = to_imac171(codec);
 +	int ch;
 +
 +	for (ch = 0; ch < 2; ch++)
 +		snd_hda_codec_amp_update(codec, 0x03, ch, HDA_OUTPUT, 0,
 +					 HDA_AMP_VOLMASK | HDA_AMP_MUTE,
-+					 spec->imac171_spdif_present ?
-+						HDA_AMP_MUTE : amp[ch]);
++					 im->spdif ? HDA_AMP_MUTE :
++						     im->amp[im->hp][ch]);
 +}
 +
 +static void imac171_sync_capture(struct hda_codec *codec)
 +{
-+	struct cs_spec *spec = codec->spec;
-+	bool ext = spec->imac171_hp_present || spec->imac171_spdif_present;
-+	bool hs_mic = spec->imac171_hp_present && spec->imac171_input_src == 1;
-+	u8 pinctl_0d = !ext ? AC_PINCTL_VREF_80 :
-+		       (hs_mic ? (PIN_IN | AC_PINCTL_VREF_GRD) :
-+				 AC_PINCTL_VREF_GRD);
++	struct imac171_state *im = to_imac171(codec);
++	bool ext = im->hp || im->spdif, hs = im->hp && im->in_src == 1;
 +	int ch;
 +
-+	snd_hda_set_pin_ctl_cache(codec, 0x0d, pinctl_0d);
++	snd_hda_set_pin_ctl_cache(codec, 0x0d, !ext ? AC_PINCTL_VREF_80 :
++				  (hs ? PIN_IN : 0) | AC_PINCTL_VREF_GRD);
 +	for (ch = 0; ch < 2; ch++)
 +		snd_hda_codec_amp_update(codec, 0x0d, ch, HDA_INPUT, 0,
-+					 HDA_AMP_VOLMASK,
-+					 hs_mic ? spec->imac171_hs_boost : 0);
-+	snd_hda_codec_write_cache(codec, 0x06, 0, AC_VERB_SET_CONNECT_SEL,
-+				  hs_mic ? 0 : 1);
-+	cs_vendor_coef_set(codec, IDX_ADC_CFG, hs_mic ? 0x080a : 0x100a);
++					 HDA_AMP_VOLMASK, hs ? im->boost : 0);
++	snd_hda_codec_write_cache(codec, 0x06, 0, AC_VERB_SET_CONNECT_SEL, !hs);
++	cs_vendor_coef_set(codec, IDX_ADC_CFG, hs ? 0x080a : 0x100a);
++}
++
++#if IS_ENABLED(CONFIG_ACPI)
++struct imac171_cmd { u8 dev, reg; s16 val; u8 ms; };
++
++/* val < 0 reads via SRDB; val >= 0 writes via SWRB */
++static int imac171_sbus(u8 dev, u8 reg, int val)
++{
++	union acpi_object argv[3] = {
++		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = dev } },
++		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = reg } },
++		{ .integer = { .type = ACPI_TYPE_INTEGER,
++			       .value = val < 0 ? 0 : val } },
++	};
++	struct acpi_object_list args = { val < 0 ? 2 : 3, argv };
++	unsigned long long ret = 0xffff;
++
++	if (ACPI_FAILURE(acpi_evaluate_integer(
++			NULL, val < 0 ? IMAC171_SRDB : IMAC171_SWRB,
++			&args, &ret)))
++		return -EIO;
++	return val < 0 ? (ret <= 0xff ? (int)ret : -EIO) :
++			 (ret == 1 ? 0 : -EIO);
++}
++
++static void imac171_seq(const struct imac171_cmd *c, size_t n)
++{
++	for (; n--; c++) {
++		imac171_sbus(c->dev, c->reg, c->val);
++		if (c->ms)
++			msleep(c->ms);
++	}
++}
++
++/* val < 0 emits a press+release tap */
++static void imac171_key(struct input_dev *idev, u16 key, int val)
++{
++	if (val < 0) {
++		input_report_key(idev, key, 1);
++		input_sync(idev);
++		val = 0;
++	}
++	input_report_key(idev, key, val);
++	input_sync(idev);
++}
++
++static void imac171_arm_click(struct imac171_state *im, unsigned int ms)
++{
++	unsigned long delay = msecs_to_jiffies(ms);
++
++	im->click_deadline = jiffies + delay;
++	mod_delayed_work(system_dfl_wq, &im->click_work, delay);
++}
++
++static void imac171_click_work_fn(struct work_struct *work)
++{
++	static const u16 keys[] = {
++		KEY_PLAYPAUSE, KEY_NEXTSONG, KEY_PREVIOUSSONG,
++	};
++	struct imac171_state *im = container_of(work, struct imac171_state,
++						click_work.work);
++
++	if (!atomic_read(&im->gpe_on) || !im->idev)
++		return;
++	guard(mutex)(&im->mikey_lock);
++	if (time_before(jiffies, im->click_deadline))
++		return;
++	if (im->center_down && (im->hold_key || im->clicks >= 2)) {
++		if (!im->hold_key) {
++			im->hold_key = im->clicks == 2 ? KEY_FASTFORWARD :
++							 KEY_REWIND;
++			im->clicks = 0;
++		}
++		imac171_key(im->idev, im->hold_key, -1);
++		imac171_arm_click(im, IMAC171_SEEK_MS);
++	} else if (!im->hold_key && im->clicks) {
++		imac171_key(im->idev, keys[min_t(u8, im->clicks, 3) - 1], -1);
++		im->clicks = 0;
++	} else {
++		im->hold_key = 0;
++	}
++}
++
++static void imac171_mikey_irq(struct imac171_state *im, bool en)
++{
++	static const struct imac171_cmd en_seq[] = {
++		{ IMAC171_CD, 0x0d, -1 }, { IMAC171_CD, 0x0e, -1 },
++		{ IMAC171_CD, 0x08, 0xa0 }, { IMAC171_CD, 0x09, 0xff },
++	};
++	static const struct imac171_cmd dis_seq[] = {
++		{ IMAC171_CD, 0x08, 0xff }, { IMAC171_CD, 0x09, 0xff },
++		{ IMAC171_CD, 0x0d, -1 }, { IMAC171_CD, 0x0e, -1 },
++	};
++
++	if (en) {
++		if (!im->gpe_ok || !im->idev)
++			return;
++		scoped_guard(mutex, &im->mikey_lock)
++			imac171_seq(en_seq, ARRAY_SIZE(en_seq));
++		if (!atomic_xchg(&im->gpe_on, 1)) {
++			acpi_clear_gpe(NULL, IMAC171_GPE);
++			acpi_enable_gpe(NULL, IMAC171_GPE);
++		}
++		return;
++	}
++	if (!atomic_xchg(&im->gpe_on, 0))
++		return;
++	acpi_disable_gpe(NULL, IMAC171_GPE);
++	cancel_work_sync(&im->irq_work);
++	cancel_delayed_work_sync(&im->click_work);
++	guard(mutex)(&im->mikey_lock);
++	imac171_seq(dis_seq, ARRAY_SIZE(dis_seq));
++	im->center_down = false;
++	im->clicks = 0;
++	im->hold_key = 0;
++	if (im->idev && im->tone_key) {
++		imac171_key(im->idev, im->tone_key, 0);
++		im->tone_key = 0;
++	}
++}
++
++static void imac171_mikey_sleep(struct imac171_state *im)
++{
++	static const struct imac171_cmd seq[] = {
++		{ IMAC171_TS, 0x03, 0xcb }, { IMAC171_TS, 0x02, 0x01 },
++		{ IMAC171_TS, 0x04, 0x18 },
++	};
++
++	imac171_mikey_irq(im, false);
++	guard(mutex)(&im->mikey_lock);
++	imac171_seq(seq, ARRAY_SIZE(seq));
++	acpi_execute_simple_method(NULL, IMAC171_H1EN, 0);
++}
++
++static u32 imac171_gpe_handler(acpi_handle dev, u32 gpe, void *ctx)
++{
++	struct imac171_state *im = ctx;
++
++	if (atomic_read(&im->gpe_on))
++		queue_work(system_dfl_wq, &im->irq_work);
++	return ACPI_INTERRUPT_HANDLED;
++}
++
++static void imac171_handle_center(struct imac171_state *im, int reg)
++{
++	if (reg & 0x40) {
++		if (im->tone_key) {
++			imac171_key(im->idev, im->tone_key, 0);
++			im->tone_key = 0;
++		}
++		if (!im->center_down) {
++			im->center_down = true;
++			im->clicks = min_t(u8, im->clicks + 1, 3);
++			imac171_arm_click(im, IMAC171_CLICK_MS);
++		}
++		if (!(reg & 0x80))
++			imac171_sbus(IMAC171_CD, 0x08, 0x20);
++	}
++	if (!(reg & 0x80))
++		return;
++	imac171_sbus(IMAC171_CD, 0x08, 0xa0);
++	if (!im->center_down)
++		return;
++	im->center_down = false;
++	if (im->hold_key || im->clicks >= 3) {
++		cancel_delayed_work(&im->click_work);
++		if (!im->hold_key)
++			imac171_key(im->idev, KEY_PREVIOUSSONG, -1);
++		im->hold_key = 0;
++		im->clicks = 0;
++	} else if (im->clicks) {
++		imac171_arm_click(im, IMAC171_CLICK_MS);
++	}
++}
++
++static void imac171_irq_work_fn(struct work_struct *work)
++{
++	struct imac171_state *im = container_of(work, struct imac171_state,
++						irq_work);
++	int i, reg;
++
++	if (!atomic_read(&im->gpe_on) || !im->idev)
++		return;
++	scoped_guard(mutex, &im->mikey_lock) {
++		for (i = 0; i < 8 && atomic_read(&im->gpe_on); i++) {
++			imac171_sbus(IMAC171_CD, 0x0e, -1);
++			reg = imac171_sbus(IMAC171_CD, 0x0d, -1);
++			if (reg <= 0) {
++				if (reg < 0)
++					msleep(20);
++				break;
++			}
++			if (reg & 0xc0)
++				imac171_handle_center(im, reg);
++			if ((reg & 0x03) && !im->tone_key) {
++				im->tone_key = (reg & 0x02) ? KEY_VOLUMEUP :
++							      KEY_VOLUMEDOWN;
++				imac171_key(im->idev, im->tone_key, 1);
++			}
++			if ((reg & 0x10) && im->tone_key) {
++				imac171_key(im->idev, im->tone_key, 0);
++				im->tone_key = 0;
++			}
++		}
++	}
++	if (atomic_read(&im->gpe_on))
++		acpi_finish_gpe(NULL, IMAC171_GPE);
 +}
 +
 +static void imac171_hs_work_fn(struct work_struct *work)
 +{
-+	struct cs_spec *spec = container_of(work, struct cs_spec,
-+					    imac171_hs_work.work);
-+	struct hda_codec *codec = spec->codec;
-+	bool hp, probed, prev_mic, aborted = false;
-+	int mode, det_mode = -1, reg00, reg0c;
++	static const struct imac171_cmd probe_pre[] = {
++		{ IMAC171_CD, 0x00, 0x04, 5 }, { IMAC171_CD, 0x00, 0x05, 50 },
++	};
++	static const struct imac171_cmd probe_post[] = {
++		{ IMAC171_CD, 0x01, 0x17 }, { IMAC171_CD, 0x00, 0x15 },
++		{ IMAC171_CD, 0x00, 0x14, 5 }, { IMAC171_CD, 0x00, 0x17, 50 },
++	};
++	static const struct imac171_cmd hs_seq[] = {
++		{ IMAC171_CD, 0x0d, -1 }, { IMAC171_CD, 0x0e, -1 },
++		{ IMAC171_CD, 0x04, 0x22 }, { IMAC171_CD, 0x01, 0x34 },
++		{ IMAC171_CD, 0x00, 0x04, 5 }, { IMAC171_CD, 0x00, 0xbf, 50 },
++	};
++	static const struct imac171_cmd trs_seq[] = {
++		{ IMAC171_CD, 0x00, 0x05 }, { IMAC171_TS, 0x03, 0xcb },
++		{ IMAC171_TS, 0x04, 0x03 }, { IMAC171_TS, 0x02, 0x49 },
++	};
++	struct imac171_state *im = container_of(work, struct imac171_state,
++						hs_work.work);
++	struct hda_codec *codec = im->codec;
++	bool hp, probed, prev_mic;
++	int mode, det = -1, reg;
 +
-+	scoped_guard(mutex, &spec->imac171_lock) {
-+		hp = spec->imac171_hp_present;
-+		probed = spec->imac171_mikey_probed;
-+		prev_mic = spec->imac171_hs_mic_present;
++	scoped_guard(mutex, &im->lock) {
++		hp = im->hp;
++		probed = im->probed;
++		prev_mic = im->hs_mic;
 +	}
-+
-+	if (!hp) {
-+		imac171_mikey_sleep(spec);
-+		return;
-+	}
-+
-+	/*
-+	 * On HDA runtime PM resume (D3->D0), Mikey ICs stay configured; only
-+	 * re-probe if unplugged/replugged or reset across system suspend.
-+	 * Note: CD3282 reg 0x00 bit 7 self-clears (0xbf reads back as 0x3f).
-+	 */
++	if (!hp)
++		goto sleep;
 +	if (probed) {
-+		guard(mutex)(&spec->imac171_mikey_lock);
-+		if (prev_mic) {
-+			reg00 = imac171_sbus_read(IMAC171_CD3282_ADDR, 0x00);
-+			if (reg00 >= 0 && (reg00 & 0x7f) == 0x3f)
-+				return;
-+		} else if (imac171_sbus_read(IMAC171_TS3A8235_ADDR, 0x02) ==
-+			   0x49) {
++		guard(mutex)(&im->mikey_lock);
++		reg = prev_mic ? imac171_sbus(IMAC171_CD, 0x00, -1) :
++				 imac171_sbus(IMAC171_TS, 0x02, -1);
++		if (reg >= 0 && (prev_mic ? (reg & 0x7f) == 0x3f : reg == 0x49))
 +			return;
-+		}
 +	}
 +
-+	imac171_mikey_disable_irq(spec);
-+
-+	scoped_guard(mutex, &spec->imac171_mikey_lock) {
-+		imac171_mky_set_enable(true);
++	imac171_mikey_irq(im, false);
++	scoped_guard(mutex, &im->mikey_lock) {
++		acpi_execute_simple_method(NULL, IMAC171_H1EN, 1);
 +		msleep(100);
-+
-+		for (mode = 0; mode < 2; mode++) {
-+			if (!READ_ONCE(spec->imac171_hp_present)) {
-+				aborted = true;
-+				break;
-+			}
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0x04);
-+			msleep(5);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0x05);
-+			msleep(50);
-+			imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x02,
-+					   0x4a + mode);
++		for (mode = 0; mode < 2 && READ_ONCE(im->hp); mode++) {
++			imac171_seq(probe_pre, ARRAY_SIZE(probe_pre));
++			imac171_sbus(IMAC171_TS, 0x02, 0x4a + mode);
 +			msleep(10);
-+			imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x02,
-+					   0x0a + mode);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x01, 0x17);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0x15);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0x14);
-+			msleep(5);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0x17);
-+			msleep(50);
-+			reg0c = imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0c);
-+			if (reg0c >= 0 && !(reg0c & 0x02)) {
-+				det_mode = mode;
++			imac171_sbus(IMAC171_TS, 0x02, 0x0a + mode);
++			imac171_seq(probe_post, ARRAY_SIZE(probe_post));
++			reg = imac171_sbus(IMAC171_CD, 0x0c, -1);
++			if (reg >= 0 && !(reg & 0x02)) {
++				det = mode;
 +				break;
 +			}
 +		}
-+
-+		if (!aborted && det_mode >= 0) {
-+			imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x03, 0xc8);
-+			imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x02,
-+					   0x4a + det_mode);
-+			imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0d);
-+			imac171_sbus_read(IMAC171_CD3282_ADDR, 0x0e);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x04, 0x22);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x01, 0x34);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0x04);
-+			msleep(5);
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0xbf);
-+			msleep(50);
-+		} else if (!aborted) {
-+			imac171_sbus_write(IMAC171_CD3282_ADDR, 0x00, 0x05);
-+			imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x03, 0xcb);
-+			imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x04, 0x03);
-+			imac171_sbus_write(IMAC171_TS3A8235_ADDR, 0x02, 0x49);
++		if (READ_ONCE(im->hp)) {
++			if (det >= 0) {
++				imac171_sbus(IMAC171_TS, 0x03, 0xc8);
++				imac171_sbus(IMAC171_TS, 0x02, 0x4a + det);
++				imac171_seq(hs_seq, ARRAY_SIZE(hs_seq));
++			} else {
++				imac171_seq(trs_seq, ARRAY_SIZE(trs_seq));
++			}
 +		}
 +	}
++	if (!READ_ONCE(im->hp))
++		goto sleep;
 +
-+	if (aborted) {
-+		imac171_mikey_sleep(spec);
-+		return;
-+	}
-+
-+	/* Power up codec outside imac171_lock to avoid cs_init() deadlock */
 +	snd_hda_power_up_pm(codec);
-+	scoped_guard(mutex, &spec->imac171_lock) {
-+		if (!spec->imac171_hp_present) {
-+			aborted = true;
-+		} else {
-+			spec->imac171_mikey_probed = true;
-+			spec->imac171_hs_mic_present = (det_mode >= 0);
-+			spec->imac171_input_src = (det_mode >= 0) ? 1 : 0;
++	scoped_guard(mutex, &im->lock) {
++		hp = im->hp;
++		if (hp) {
++			im->probed = true;
++			im->hs_mic = det >= 0;
++			im->in_src = det >= 0;
 +			imac171_sync_capture(codec);
 +		}
 +	}
 +	snd_hda_power_down_pm(codec);
++	if (!hp)
++		goto sleep;
 +
-+	if (aborted) {
-+		imac171_mikey_sleep(spec);
-+		return;
-+	}
-+
-+	if (det_mode >= 0)
-+		imac171_mikey_enable_irq(spec);
-+
-+	if (spec->imac171_hs_mic_jack)
-+		snd_jack_report(spec->imac171_hs_mic_jack,
-+				det_mode >= 0 ? SND_JACK_MICROPHONE : 0);
-+	imac171_notify_input_src(codec);
++	if (det >= 0)
++		imac171_mikey_irq(im, true);
++	if (im->mic_jack)
++		snd_jack_report(im->mic_jack,
++				det >= 0 ? SND_JACK_MICROPHONE : 0);
++	imac171_notify_src(codec);
++	return;
++sleep:
++	imac171_mikey_sleep(im);
 +}
 +
-+static int imac171_vol_info(struct snd_kcontrol *kcontrol,
++static void imac171_mikey_fixup(struct hda_codec *codec, int action)
++{
++	static const u16 keys[] = {
++		KEY_VOLUMEUP, KEY_VOLUMEDOWN, KEY_PLAYPAUSE,
++		KEY_NEXTSONG, KEY_PREVIOUSSONG, KEY_FASTFORWARD, KEY_REWIND,
++	};
++	struct imac171_state *im = to_imac171(codec);
++	struct input_dev *idev;
++	int i;
++
++	if (action == HDA_FIXUP_ACT_PRE_PROBE) {
++		mutex_init(&im->mikey_lock);
++		INIT_DELAYED_WORK(&im->hs_work, imac171_hs_work_fn);
++		INIT_WORK(&im->irq_work, imac171_irq_work_fn);
++		INIT_DELAYED_WORK(&im->click_work, imac171_click_work_fn);
++		im->has_mikey = acpi_has_method(NULL, IMAC171_H1EN) &&
++				acpi_has_method(NULL, IMAC171_SWRB) &&
++				acpi_has_method(NULL, IMAC171_SRDB);
++		im->awake = true;
++	} else if (action == HDA_FIXUP_ACT_BUILD && im->has_mikey) {
++		snd_jack_new(codec->card, "Headset Mic", SND_JACK_MICROPHONE,
++			     &im->mic_jack, true, false);
++		idev = input_allocate_device();
++		if (!idev)
++			return;
++		idev->name = "Apple iMac17,1 Headset Remote";
++		idev->phys = "acpi/MKY0/input0";
++		idev->id.bustype = BUS_HOST;
++		idev->id.vendor = 0x106b;
++		idev->dev.parent = &codec->core.dev;
++		for (i = 0; i < ARRAY_SIZE(keys); i++)
++			input_set_capability(idev, EV_KEY, keys[i]);
++		if (input_register_device(idev)) {
++			input_free_device(idev);
++			return;
++		}
++		im->idev = idev;
++		im->gpe_ok = ACPI_SUCCESS(acpi_install_gpe_handler(
++			NULL, IMAC171_GPE, ACPI_GPE_LEVEL_TRIGGERED,
++			imac171_gpe_handler, im));
++	} else if (action == HDA_FIXUP_ACT_FREE && im->has_mikey) {
++		cancel_delayed_work_sync(&im->hs_work);
++		imac171_mikey_irq(im, false);
++		if (im->gpe_ok) {
++			acpi_remove_gpe_handler(NULL, IMAC171_GPE,
++						imac171_gpe_handler);
++			im->gpe_ok = false;
++		}
++		imac171_mikey_sleep(im);
++		if (im->idev) {
++			input_unregister_device(im->idev);
++			im->idev = NULL;
++		}
++	}
++}
++
++static void imac171_mikey_schedule(struct imac171_state *im, bool hp, bool prev)
++{
++	if (!im->has_mikey || (!hp && !im->awake))
++		return;
++	im->awake = hp;
++	if (!hp || !prev)
++		mod_delayed_work(system_dfl_wq, &im->hs_work,
++				 hp ? msecs_to_jiffies(300) : 0);
++	else if (!delayed_work_pending(&im->hs_work))
++		queue_delayed_work(system_dfl_wq, &im->hs_work, 0);
++}
++#else
++static void imac171_mikey_fixup(struct hda_codec *codec, int action) {}
++static void imac171_mikey_schedule(struct imac171_state *im, bool hp,
++				   bool prev) {}
++#endif
++
++static int imac171_int_info(struct snd_kcontrol *kctl,
 +			    struct snd_ctl_elem_info *uinfo)
 +{
++	bool boost = kctl->private_value & IMAC171_CTL_BOOST;
++
 +	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
-+	uinfo->count = 2;
++	uinfo->count = boost ? 1 : 2;
 +	uinfo->value.integer.min = 0;
-+	uinfo->value.integer.max = IMAC171_DAC_0DB;
++	uinfo->value.integer.max = boost ? 3 : IMAC171_DAC_0DB;
 +	return 0;
 +}
 +
-+static int imac171_amp_get(struct snd_kcontrol *kcontrol,
++static int imac171_amp_get(struct snd_kcontrol *kctl,
 +			   struct snd_ctl_elem_value *ucontrol)
 +{
-+	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
-+	struct cs_spec *spec = codec->spec;
-+	bool is_hp = kcontrol->private_value & IMAC171_CTL_HP;
-+	bool is_sw = kcontrol->private_value & IMAC171_CTL_SW;
-+	const u8 *amp = spec->imac171_amp[is_hp];
++	struct imac171_state *im = to_imac171(snd_kcontrol_chip(kctl));
++	bool hp = kctl->private_value & IMAC171_CTL_HP;
++	bool sw = kctl->private_value & IMAC171_CTL_SW;
 +	int ch;
 +
-+	guard(mutex)(&spec->imac171_lock);
++	guard(mutex)(&im->lock);
 +	for (ch = 0; ch < 2; ch++)
-+		ucontrol->value.integer.value[ch] = is_sw ?
-+			!(amp[ch] & HDA_AMP_MUTE) : (amp[ch] & HDA_AMP_VOLMASK);
++		ucontrol->value.integer.value[ch] = sw ?
++			!(im->amp[hp][ch] & HDA_AMP_MUTE) :
++			(im->amp[hp][ch] & HDA_AMP_VOLMASK);
 +	return 0;
 +}
 +
-+static int imac171_amp_put(struct snd_kcontrol *kcontrol,
++static int imac171_amp_put(struct snd_kcontrol *kctl,
 +			   struct snd_ctl_elem_value *ucontrol)
 +{
-+	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
-+	struct cs_spec *spec = codec->spec;
-+	bool is_hp = kcontrol->private_value & IMAC171_CTL_HP;
-+	bool is_sw = kcontrol->private_value & IMAC171_CTL_SW;
++	struct hda_codec *codec = snd_kcontrol_chip(kctl);
++	struct imac171_state *im = to_imac171(codec);
++	bool hp = kctl->private_value & IMAC171_CTL_HP;
++	bool sw = kctl->private_value & IMAC171_CTL_SW;
 +	long *v = ucontrol->value.integer.value;
-+	u8 *amp = spec->imac171_amp[is_hp];
-+	int ch, change = 0;
++	u8 *amp = im->amp[hp];
++	int ch, chg = 0;
 +
-+	if (!is_sw && (v[0] < 0 || v[0] > IMAC171_DAC_0DB ||
-+		       v[1] < 0 || v[1] > IMAC171_DAC_0DB))
++	if (!sw && ((unsigned long)v[0] > IMAC171_DAC_0DB ||
++		    (unsigned long)v[1] > IMAC171_DAC_0DB))
 +		return -EINVAL;
-+
 +	snd_hda_power_up_pm(codec);
-+	scoped_guard(mutex, &spec->imac171_lock) {
++	scoped_guard(mutex, &im->lock) {
 +		for (ch = 0; ch < 2; ch++) {
-+			u8 val = is_sw ? ((amp[ch] & ~HDA_AMP_MUTE) |
-+					  (v[ch] ? 0 : HDA_AMP_MUTE)) :
-+					 ((amp[ch] & HDA_AMP_MUTE) | v[ch]);
++			u8 val = sw ? ((amp[ch] & ~HDA_AMP_MUTE) |
++				       (v[ch] ? 0 : HDA_AMP_MUTE)) :
++				      ((amp[ch] & HDA_AMP_MUTE) | v[ch]);
 +
 +			if (amp[ch] != val) {
 +				amp[ch] = val;
-+				change = 1;
++				chg = 1;
 +			}
 +		}
-+		if (change && !spec->imac171_spdif_present &&
-+		    spec->imac171_hp_present == is_hp)
++		if (chg && !im->spdif && im->hp == hp)
 +			imac171_sync_dac(codec);
 +	}
 +	snd_hda_power_down_pm(codec);
-+	return change;
++	return chg;
 +}
 +
-+static int imac171_in_src_info(struct snd_kcontrol *kcontrol,
-+			       struct snd_ctl_elem_info *uinfo)
++static int imac171_src_info(struct snd_kcontrol *kctl,
++			    struct snd_ctl_elem_info *uinfo)
 +{
 +	static const char * const texts[] = { "Internal Mic", "Headset Mic" };
 +
 +	return snd_ctl_enum_info(uinfo, 1, ARRAY_SIZE(texts), texts);
 +}
 +
-+static int imac171_in_src_get(struct snd_kcontrol *kcontrol,
-+			      struct snd_ctl_elem_value *ucontrol)
++static int imac171_cap_get(struct snd_kcontrol *kctl,
++			   struct snd_ctl_elem_value *ucontrol)
 +{
-+	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
-+	struct cs_spec *spec = codec->spec;
++	struct imac171_state *im = to_imac171(snd_kcontrol_chip(kctl));
 +
-+	guard(mutex)(&spec->imac171_lock);
-+	ucontrol->value.enumerated.item[0] = spec->imac171_input_src;
++	guard(mutex)(&im->lock);
++	if (kctl->private_value)
++		ucontrol->value.integer.value[0] = im->boost;
++	else
++		ucontrol->value.enumerated.item[0] = im->in_src;
 +	return 0;
 +}
 +
-+static int imac171_in_src_put(struct snd_kcontrol *kcontrol,
-+			      struct snd_ctl_elem_value *ucontrol)
++static int imac171_cap_put(struct snd_kcontrol *kctl,
++			   struct snd_ctl_elem_value *ucontrol)
 +{
-+	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
-+	struct cs_spec *spec = codec->spec;
-+	unsigned int val = ucontrol->value.enumerated.item[0];
-+	int change = 0;
++	struct hda_codec *codec = snd_kcontrol_chip(kctl);
++	struct imac171_state *im = to_imac171(codec);
++	bool boost = kctl->private_value;
++	long val = boost ? ucontrol->value.integer.value[0] :
++			   ucontrol->value.enumerated.item[0];
++	u8 *dst = boost ? &im->boost : &im->in_src;
++	int chg = 0;
 +
-+	if (val > 1)
++	if ((unsigned long)val > (boost ? 3 : 1))
 +		return -EINVAL;
-+
 +	snd_hda_power_up_pm(codec);
-+	scoped_guard(mutex, &spec->imac171_lock) {
-+		if (spec->imac171_input_src != val) {
-+			spec->imac171_input_src = val;
++	scoped_guard(mutex, &im->lock) {
++		if (*dst != val) {
++			*dst = val;
 +			imac171_sync_capture(codec);
-+			change = 1;
++			chg = 1;
 +		}
 +	}
 +	snd_hda_power_down_pm(codec);
-+	return change;
-+}
-+
-+static int imac171_boost_info(struct snd_kcontrol *kcontrol,
-+			      struct snd_ctl_elem_info *uinfo)
-+{
-+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
-+	uinfo->count = 1;
-+	uinfo->value.integer.min = 0;
-+	uinfo->value.integer.max = 3;
-+	return 0;
-+}
-+
-+static int imac171_boost_get(struct snd_kcontrol *kcontrol,
-+			     struct snd_ctl_elem_value *ucontrol)
-+{
-+	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
-+	struct cs_spec *spec = codec->spec;
-+
-+	guard(mutex)(&spec->imac171_lock);
-+	ucontrol->value.integer.value[0] = spec->imac171_hs_boost;
-+	return 0;
-+}
-+
-+static int imac171_boost_put(struct snd_kcontrol *kcontrol,
-+			     struct snd_ctl_elem_value *ucontrol)
-+{
-+	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
-+	struct cs_spec *spec = codec->spec;
-+	long val = ucontrol->value.integer.value[0];
-+	int change = 0;
-+
-+	if (val < 0 || val > 3)
-+		return -EINVAL;
-+
-+	snd_hda_power_up_pm(codec);
-+	scoped_guard(mutex, &spec->imac171_lock) {
-+		if (spec->imac171_hs_boost != val) {
-+			spec->imac171_hs_boost = val;
-+			imac171_sync_capture(codec);
-+			change = 1;
-+		}
-+	}
-+	snd_hda_power_down_pm(codec);
-+	return change;
-+}
-+
-+static void imac171_init_remote(struct hda_codec *codec)
-+{
-+	struct cs_spec *spec = codec->spec;
-+	struct input_dev *idev;
-+
-+	idev = input_allocate_device();
-+	if (!idev)
-+		return;
-+
-+	idev->name = "Apple iMac17,1 Headset Remote";
-+	idev->phys = "acpi/MKY0/input0";
-+	idev->id.bustype = BUS_HOST;
-+	idev->id.vendor = 0x106b;
-+	idev->dev.parent = &codec->core.dev;
-+
-+	input_set_capability(idev, EV_KEY, KEY_VOLUMEUP);
-+	input_set_capability(idev, EV_KEY, KEY_VOLUMEDOWN);
-+	input_set_capability(idev, EV_KEY, KEY_PLAYPAUSE);
-+	input_set_capability(idev, EV_KEY, KEY_NEXTSONG);
-+	input_set_capability(idev, EV_KEY, KEY_PREVIOUSSONG);
-+	input_set_capability(idev, EV_KEY, KEY_FASTFORWARD);
-+	input_set_capability(idev, EV_KEY, KEY_REWIND);
-+
-+	if (input_register_device(idev)) {
-+		input_free_device(idev);
-+		return;
-+	}
-+	spec->imac171_input = idev;
-+
-+#if IS_ENABLED(CONFIG_ACPI)
-+	if (ACPI_SUCCESS(acpi_install_gpe_handler(NULL, IMAC171_MKY_GPE,
-+						  ACPI_GPE_LEVEL_TRIGGERED,
-+						  imac171_gpe_handler, spec)))
-+		spec->imac171_gpe_installed = true;
-+#endif
++	return chg;
 +}
 +
 +static void imac171_update_outputs(struct hda_codec *codec,
 +				   struct hda_jack_callback *cb)
 +{
 +	struct cs_spec *spec = codec->spec;
++	struct imac171_state *im = &spec->imac;
 +	bool hp, spdif, ext, prev_hp, src_changed = false;
 +
-+	/* Power up codec outside imac171_lock to avoid cs_init() deadlock */
++	/* Power up codec outside im->lock to avoid cs_init() deadlock */
 +	snd_hda_power_up_pm(codec);
-+	scoped_guard(mutex, &spec->imac171_lock) {
-+		prev_hp = spec->imac171_hp_present;
++	scoped_guard(mutex, &im->lock) {
++		prev_hp = im->hp;
 +		hp = !!(snd_hda_codec_read(codec, 0x0a, 0,
 +					   AC_VERB_GET_PIN_SENSE, 0) &
 +			AC_PINSENSE_PRESENCE);
@@ -750,18 +634,16 @@
 +				  AC_PINSENSE_PRESENCE);
 +		ext = hp || spdif;
 +
-+		WRITE_ONCE(spec->imac171_hp_present, hp);
-+		spec->imac171_spdif_present = spdif;
++		WRITE_ONCE(im->hp, hp);
++		im->spdif = spdif;
 +		spec->gpio_data = hp ? IMAC171_GPIO_HP : 0;
 +		if (!hp) {
-+			spec->imac171_mikey_probed = false;
-+			spec->imac171_hs_mic_present = false;
-+			if (spec->imac171_input_src) {
-+				spec->imac171_input_src = 0;
-+				src_changed = true;
-+			}
++			im->probed = false;
++			im->hs_mic = false;
++			src_changed = im->in_src != 0;
++			im->in_src = 0;
 +		} else if (!prev_hp) {
-+			spec->imac171_mikey_probed = false;
++			im->probed = false;
 +		}
 +
 +		snd_hda_set_pin_ctl_cache(codec, 0x0b, ext ? 0 : PIN_OUT);
@@ -770,33 +652,18 @@
 +				       spec->gpio_data, 0);
 +		imac171_sync_dac(codec);
 +		imac171_sync_capture(codec);
-+		if (spec->imac171_has_mikey &&
-+		    (hp || spec->imac171_mikey_awake)) {
-+			spec->imac171_mikey_awake = hp;
-+			if (!hp)
-+				mod_delayed_work(system_dfl_wq,
-+						 &spec->imac171_hs_work, 0);
-+			else if (!prev_hp)
-+				mod_delayed_work(system_dfl_wq,
-+						 &spec->imac171_hs_work,
-+						 msecs_to_jiffies(300));
-+			else if (!delayed_work_pending(&spec->imac171_hs_work))
-+				queue_delayed_work(system_dfl_wq,
-+						   &spec->imac171_hs_work, 0);
-+		}
++		imac171_mikey_schedule(im, hp, prev_hp);
 +	}
 +	snd_hda_power_down_pm(codec);
 +
-+	if (spec->imac171_hp_jack)
-+		snd_jack_report(spec->imac171_hp_jack,
-+				hp ? SND_JACK_HEADPHONE : 0);
-+	if (spec->imac171_spdif_jack)
-+		snd_jack_report(spec->imac171_spdif_jack,
-+				spdif ? SND_JACK_LINEOUT : 0);
-+	if (!hp && spec->imac171_hs_mic_jack)
-+		snd_jack_report(spec->imac171_hs_mic_jack, 0);
++	if (im->hp_jack)
++		snd_jack_report(im->hp_jack, hp ? SND_JACK_HEADPHONE : 0);
++	if (im->spdif_jack)
++		snd_jack_report(im->spdif_jack, spdif ? SND_JACK_LINEOUT : 0);
++	if (!hp && im->mic_jack)
++		snd_jack_report(im->mic_jack, 0);
 +	if (src_changed)
-+		imac171_notify_input_src(codec);
++		imac171_notify_src(codec);
 +}
 +
 +static void cs420x_fixup_imac171(struct hda_codec *codec,
@@ -812,61 +679,47 @@
 +		{
 +			.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
 +			.name = "Headphone Playback Volume",
-+			.access = SNDRV_CTL_ELEM_ACCESS_READWRITE |
-+				  SNDRV_CTL_ELEM_ACCESS_TLV_READ,
-+			.info = imac171_vol_info,
-+			.get = imac171_amp_get,
-+			.put = imac171_amp_put,
++			.access = IMAC171_TLV_ACCESS, .info = imac171_int_info,
++			.get = imac171_amp_get, .put = imac171_amp_put,
 +			.tlv.p = imac171_dac_tlv,
 +			.private_value = IMAC171_CTL_HP,
 +		}, {
 +			.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
 +			.name = "Headphone Playback Switch",
 +			.info = snd_ctl_boolean_stereo_info,
-+			.get = imac171_amp_get,
-+			.put = imac171_amp_put,
++			.get = imac171_amp_get, .put = imac171_amp_put,
 +			.private_value = IMAC171_CTL_HP | IMAC171_CTL_SW,
 +		}, {
 +			.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-+			.name = "Input Source",
-+			.info = imac171_in_src_info,
-+			.get = imac171_in_src_get,
-+			.put = imac171_in_src_put,
++			.name = "Input Source", .info = imac171_src_info,
++			.get = imac171_cap_get, .put = imac171_cap_put,
 +		}, {
 +			.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
 +			.name = "Headset Mic Boost Volume",
-+			.access = SNDRV_CTL_ELEM_ACCESS_READWRITE |
-+				  SNDRV_CTL_ELEM_ACCESS_TLV_READ,
-+			.info = imac171_boost_info,
-+			.get = imac171_boost_get,
-+			.put = imac171_boost_put,
++			.access = IMAC171_TLV_ACCESS, .info = imac171_int_info,
++			.get = imac171_cap_get, .put = imac171_cap_put,
 +			.tlv.p = imac171_boost_tlv,
++			.private_value = IMAC171_CTL_BOOST,
 +		},
 +	};
 +	struct cs_spec *spec = codec->spec;
++	struct imac171_state *im = &spec->imac;
 +	struct snd_kcontrol_new *knew;
 +	struct hda_jack_tbl *jack;
-+	int i, n_kctls;
++	int i;
 +
 +	switch (action) {
 +	case HDA_FIXUP_ACT_PRE_PROBE:
-+		spec->codec = codec;
-+		mutex_init(&spec->imac171_lock);
-+		mutex_init(&spec->imac171_mikey_lock);
-+		INIT_DELAYED_WORK(&spec->imac171_hs_work, imac171_hs_work_fn);
-+		INIT_WORK(&spec->imac171_irq_work, imac171_irq_work_fn);
-+		INIT_DELAYED_WORK(&spec->imac171_click_work,
-+				  imac171_click_work_fn);
-+		spec->imac171_has_mikey = imac171_has_mikey_acpi();
-+		spec->imac171_mikey_awake = true;
-+		spec->imac171_hs_boost = 2; /* +20 dB default */
++		im->codec = codec;
++		mutex_init(&im->lock);
++		imac171_mikey_fixup(codec, action);
++		im->boost = 2; /* +20 dB default */
 +		snd_hda_apply_pincfgs(codec, pincfgs);
 +		/* Clamp DAC 0x03/0x04 max output to 0.0 dB (-57.5..0 dB) */
 +		snd_hda_override_amp_caps(codec, 0x03, HDA_OUTPUT, 0x80017373);
 +		snd_hda_override_amp_caps(codec, 0x04, HDA_OUTPUT, 0x80017373);
 +		spec->gpio_mask = spec->gpio_dir = IMAC171_GPIO_HP;
-+		memset(spec->imac171_amp, IMAC171_DAC_0DB,
-+		       sizeof(spec->imac171_amp));
++		memset(im->amp, IMAC171_DAC_0DB, sizeof(im->amp));
 +		break;
 +	case HDA_FIXUP_ACT_PROBE:
 +		snd_array_for_each(&spec->gen.kctls, i, knew) {
@@ -882,29 +735,22 @@
 +			knew->name = name;
 +			knew->private_value &= ~IMAC171_CTL_HP;
 +		}
-+		n_kctls = spec->imac171_has_mikey ? ARRAY_SIZE(kctls) : 2;
-+		for (i = 0; i < n_kctls; i++)
++		for (i = 0; i < (im->has_mikey ? ARRAY_SIZE(kctls) : 2); i++)
 +			snd_hda_gen_add_kctl(&spec->gen, kctls[i].name,
 +					     &kctls[i]);
-+		snd_hda_gen_fix_pin_power(codec, 0x0a);
-+		snd_hda_gen_fix_pin_power(codec, 0x0d);
-+		snd_hda_jack_detect_enable_callback(codec, 0x0a,
-+						    imac171_update_outputs);
-+		snd_hda_jack_detect_enable_callback(codec, 0x0d,
-+						    imac171_update_outputs);
++		for (i = 0; i < ARRAY_SIZE(jack_pins); i++) {
++			snd_hda_gen_fix_pin_power(codec, jack_pins[i]);
++			snd_hda_jack_detect_enable_callback(
++				codec, jack_pins[i], imac171_update_outputs);
++		}
 +		break;
 +	case HDA_FIXUP_ACT_BUILD:
 +		/* Fixed/unused pincfgs prevent automatic jack creation */
 +		snd_jack_new(codec->card, "Headphone", SND_JACK_HEADPHONE,
-+			     &spec->imac171_hp_jack, true, false);
++			     &im->hp_jack, true, false);
 +		snd_jack_new(codec->card, "SPDIF", SND_JACK_LINEOUT,
-+			     &spec->imac171_spdif_jack, true, false);
-+		if (spec->imac171_has_mikey) {
-+			snd_jack_new(codec->card, "Headset Mic",
-+				     SND_JACK_MICROPHONE,
-+				     &spec->imac171_hs_mic_jack, true, false);
-+			imac171_init_remote(codec);
-+		}
++			     &im->spdif_jack, true, false);
++		imac171_mikey_fixup(codec, action);
 +		break;
 +	case HDA_FIXUP_ACT_INIT:
 +		/* 0xdc03 DMIC drive strength */
@@ -914,33 +760,16 @@
 +		/* Fixed/unused pincfgs suppress automatic unsol enable */
 +		for (i = 0; i < ARRAY_SIZE(jack_pins); i++) {
 +			jack = snd_hda_jack_tbl_get(codec, jack_pins[i]);
-+			if (!jack)
-+				continue;
-+			snd_hda_codec_write(codec, jack_pins[i], 0,
-+					    AC_VERB_SET_UNSOLICITED_ENABLE,
-+					    AC_USRSP_EN | jack->tag);
++			if (jack)
++				snd_hda_codec_write(
++					codec, jack_pins[i], 0,
++					AC_VERB_SET_UNSOLICITED_ENABLE,
++					AC_USRSP_EN | jack->tag);
 +		}
 +		imac171_update_outputs(codec, NULL);
 +		break;
 +	case HDA_FIXUP_ACT_FREE:
-+		if (spec->imac171_has_mikey) {
-+			cancel_delayed_work_sync(&spec->imac171_hs_work);
-+			imac171_mikey_disable_irq(spec);
-+#if IS_ENABLED(CONFIG_ACPI)
-+			if (spec->imac171_gpe_installed) {
-+				acpi_remove_gpe_handler(NULL, IMAC171_MKY_GPE,
-+							imac171_gpe_handler);
-+				spec->imac171_gpe_installed = false;
-+			}
-+#endif
-+			cancel_work_sync(&spec->imac171_irq_work);
-+			cancel_delayed_work_sync(&spec->imac171_click_work);
-+			imac171_mikey_sleep(spec);
-+		}
-+		if (spec->imac171_input) {
-+			input_unregister_device(spec->imac171_input);
-+			spec->imac171_input = NULL;
-+		}
++		imac171_mikey_fixup(codec, action);
 +		break;
 +	}
 +}
@@ -948,7 +777,7 @@
  static const struct hda_fixup cs420x_fixups[] = {
  	[CS420X_MBP53] = {
  		.type = HDA_FIXUP_PINS,
-@@ -482,6 +1380,10 @@ static const struct hda_fixup cs420x_fixups[] = {
+@@ -482,6 +1209,10 @@ static const struct hda_fixup cs420x_fixups[] = {
  		.chained = true,
  		.chain_id = CS420X_GPIO_13,
  	},
