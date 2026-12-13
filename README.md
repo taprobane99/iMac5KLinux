@@ -72,10 +72,10 @@ These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro)
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="https://github.com/user-attachments/assets/03e62521-c637-4629-81b3-52d74e0558a6" alt="Screenshot From 2026-11-29 19-31-27" /><br>
+      <img src="https://github.com/user-attachments/assets/60c49ff0-78fe-42fc-b91b-77a0a80a7493" alt="Screenshot From 2026-11-29 19-31-27" /><br>
     </td>
     <td align="center" width="50%">
-      <img src="https://github.com/user-attachments/assets/56bead2b-7555-436f-830c-3edcf0889bc9" alt="Screenshot From 2026-11-29 20-54-15" /><br>
+      <img src="https://github.com/user-attachments/assets/d0b5e36b-6114-4941-8155-413ece99a695" alt="Screenshot From 2026-11-29 20-54-15" /><br>
     </td>
   </tr>
 </table>
