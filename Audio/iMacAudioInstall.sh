@@ -12,6 +12,7 @@ TARGET_PROFILE_LABEL="Analogue Surround 4.0 Output + Analogue Stereo Input"
 TARGET_SINK_NAME="iMac Speakers"
 TARGET_SINK_NODE="audio_effect.iMac-convolver"
 TARGET_SINK_VOLUME="0.50"
+TARGET_MIC_LABEL="iMac Microphone"
 HW_SINK_NAME="Built-in Audio Analogue Surround 4.0"
 HW_SINK_NODE="analog-surround-40"
 HW_SINK_VOLUME="1.0"
@@ -179,18 +180,100 @@ fi
 
 install_file "$SCRIPT_DIR/$CONF_FILE" "$PW_CONF_DIR/$CONF_FILE"
 
-# 5. User-level WirePlumber Config (keep playback running on speaker/headphone switch)
+# 5. User-level WirePlumber Config (no-pause + automatic sink priority switching)
 WP_CONF_DIR="$USER_HOME/.config/wireplumber/wireplumber.conf.d"
 WP_CONF_FILE="$WP_CONF_DIR/50-nopause.conf"
-echo "Installing 50-nopause.conf to $WP_CONF_FILE..."
+WP_PRIO_FILE="$WP_CONF_DIR/51-imac-priorities.conf"
 mkdir -p "$WP_CONF_DIR"
+
+echo "Installing 50-nopause.conf to $WP_CONF_FILE..."
 cat <<'EOF' > "$WP_CONF_FILE"
 wireplumber.settings = {
   linking.pause-playback = false
 }
 EOF
 
-# 6. System-level FIR/IRS files (Requires sudo)
+echo "Installing 51-imac-priorities.conf to $WP_PRIO_FILE..."
+cat <<'EOF' > "$WP_PRIO_FILE"
+monitor.alsa.rules = [
+  {
+    matches = [
+      {
+        node.name = "~alsa_output.pci-.*\\.analog-stereo$"
+      }
+      {
+        node.name = "~alsa_output.pci-.*\\.iec958-stereo$"
+      }
+    ]
+    actions = {
+      update-props = {
+        priority.driver = 2000
+        priority.session = 2000
+      }
+    }
+  }
+]
+EOF
+
+# 6. User-level ALSA Card Profile overrides (mic label + iMac17,1 jack rules)
+ACP_SYS_PATHS="/usr/share/alsa-card-profile/mixer/paths"
+ACP_USER_PATHS="$USER_HOME/.config/alsa-card-profile/mixer/paths"
+mkdir -p "$ACP_USER_PATHS"
+if [ "$PRODUCT_NAME" = "iMac17,1" ]; then
+    echo "Installing iMac17,1 ALSA Card Profile overrides to $ACP_USER_PATHS..."
+
+    if [ -f "$ACP_SYS_PATHS/iec958-stereo-output.conf" ]; then
+        cp "$ACP_SYS_PATHS/iec958-stereo-output.conf" "$ACP_USER_PATHS/iec958-stereo-output.conf"
+        if ! grep -Fq "[Jack SPDIF]" "$ACP_USER_PATHS/iec958-stereo-output.conf"; then
+            cat <<'EOF' >> "$ACP_USER_PATHS/iec958-stereo-output.conf"
+
+[Jack SPDIF]
+state.plugged = yes
+state.unplugged = no
+EOF
+        fi
+    fi
+
+    for path_file in analog-output.conf.common analog-output-speaker.conf; do
+        if [ -f "$ACP_SYS_PATHS/$path_file" ]; then
+            cp "$ACP_SYS_PATHS/$path_file" "$ACP_USER_PATHS/$path_file"
+            if ! grep -Fq "[Jack SPDIF]" "$ACP_USER_PATHS/$path_file"; then
+                cat <<'EOF' >> "$ACP_USER_PATHS/$path_file"
+
+[Jack SPDIF]
+state.plugged = no
+state.unplugged = unknown
+EOF
+            fi
+        fi
+    done
+fi
+
+if [ -f "$ACP_SYS_PATHS/analog-input-internal-mic.conf" ]; then
+    echo "Installing analog-input-internal-mic.conf ('$TARGET_MIC_LABEL') to $ACP_USER_PATHS..."
+    awk -v desc="$TARGET_MIC_LABEL" '
+        function flush_gen() {
+            if (!has_desc) print "description = " desc
+            if (!has_type) print "type = mic"
+        }
+        /^\[General\][ \t]*$/ { in_gen = 1; has_desc = 0; has_type = 0; print; next }
+        in_gen && /^\[/ { flush_gen(); in_gen = 0 }
+        in_gen && /^[ \t]*description[ \t]*=/ { print "description = " desc; has_desc = 1; next }
+        in_gen && /^[ \t]*type[ \t]*=/ { has_type = 1 }
+        { print }
+        END { if (in_gen) flush_gen() }
+    ' "$ACP_SYS_PATHS/analog-input-internal-mic.conf" > "$ACP_USER_PATHS/analog-input-internal-mic.conf"
+    if [ "$PRODUCT_NAME" = "iMac17,1" ] && ! grep -Fq "[Jack Headset Mic]" "$ACP_USER_PATHS/analog-input-internal-mic.conf"; then
+        cat <<'EOF' >> "$ACP_USER_PATHS/analog-input-internal-mic.conf"
+
+[Jack Headset Mic]
+state.plugged = no
+state.unplugged = unknown
+EOF
+    fi
+fi
+
+# 7. System-level FIR/IRS files (Requires sudo)
 IRS_DIR="/usr/share/imac-audio"
 FIR_DIR="$SCRIPT_DIR/$FIR_SUBDIR"
 echo "Preparing to install system-level FIR files from $FIR_SUBDIR..."
@@ -224,6 +307,14 @@ if systemctl --user is-active --quiet pipewire-pulse.service 2>/dev/null; then
     SERVICES+=(pipewire-pulse)
 fi
 
+# Clear any hard-pinned default sink so priority-based speaker/HP/TOSLINK auto-switching works
+WP_DEFAULT_NODES="$USER_HOME/.local/state/wireplumber/default-nodes"
+if [ -f "$WP_DEFAULT_NODES" ] && grep -q '^default\.configured\.audio\.sink=' "$WP_DEFAULT_NODES"; then
+    echo "Clearing hard-pinned default.configured.audio.sink from WirePlumber state..."
+    systemctl --user stop wireplumber 2>/dev/null || true
+    sed -i '/^default\.configured\.audio\.sink=/d' "$WP_DEFAULT_NODES"
+fi
+
 if systemctl --user restart "${SERVICES[@]}"; then
     if command -v wpctl >/dev/null 2>&1; then
         echo "Checking Built-in Audio for profile '$TARGET_PROFILE_LABEL'..."
@@ -246,8 +337,7 @@ if systemctl --user restart "${SERVICES[@]}"; then
                 echo "Warning: Failed to set Built-in Audio profile to '$TARGET_PROFILE_LABEL'."
             fi
         else
-            echo "Warning: Profile '$TARGET_PROFILE_LABEL' is not currently available."
-            echo "Use the Volume Control app to switch the profile manually once available."
+            echo "Note: Profile '$TARGET_PROFILE_LABEL' is not currently active (headphones or optical TOSLINK may be plugged in)."
         fi
 
         echo "Waiting for '$TARGET_SINK_NAME' and '$HW_SINK_NAME' sinks..."
@@ -268,30 +358,30 @@ if systemctl --user restart "${SERVICES[@]}"; then
         HW_SINK_ID=$(find_sink_id "$HW_SINK_NAME" "$HW_SINK_NODE")
 
         if [ -n "$SINK_ID" ]; then
-            if wpctl set-default "$SINK_ID"; then
-                echo "Switched default audio output to '$TARGET_SINK_NAME' (ID: $SINK_ID)."
-                if wpctl set-volume "$SINK_ID" "$TARGET_SINK_VOLUME"; then
-                    echo "Set '$TARGET_SINK_NAME' (ID: $SINK_ID) volume to 50%."
-                else
-                    echo "Warning: Failed to set '$TARGET_SINK_NAME' volume."
-                fi
+            if wpctl set-volume "$SINK_ID" "$TARGET_SINK_VOLUME"; then
+                echo "Set '$TARGET_SINK_NAME' (ID: $SINK_ID) volume to 50%."
             else
-                echo "Warning: Failed to set '$TARGET_SINK_NAME' as the default audio output."
+                echo "Warning: Failed to set '$TARGET_SINK_NAME' volume."
             fi
+            echo "Automatic default sink switching enabled via WirePlumber priorities (no hard-pinned default sink)."
         else
             echo "Warning: Timed out waiting for '$TARGET_SINK_NAME' to appear in PipeWire."
             echo "Run 'wpctl status' or 'journalctl --user -u pipewire -n 30' to check for config errors."
         fi
 
-        if [ -n "$HW_SINK_ID" ] && wpctl set-volume "$HW_SINK_ID" "$HW_SINK_VOLUME"; then
-            echo "Set '$HW_SINK_NAME' (ID: $HW_SINK_ID) volume to 100%."
-        else
-            echo "Warning: Could not find or set volume on '$HW_SINK_NAME'."
+        if [ -n "$HW_SINK_ID" ]; then
+            if wpctl set-volume "$HW_SINK_ID" "$HW_SINK_VOLUME"; then
+                echo "Set '$HW_SINK_NAME' (ID: $HW_SINK_ID) volume to 100%."
+            else
+                echo "Warning: Failed to set volume on '$HW_SINK_NAME'."
+            fi
+        elif [ -n "$PROFILE_INFO" ]; then
+            echo "Warning: Could not find '$HW_SINK_NAME' to set volume."
         fi
     else
-        echo "Warning: 'wpctl' not found. Use the Volume Control app to set the profile, output, and volumes manually."
+        echo "Warning: 'wpctl' not found. Use the Volume Control app to set the profile and volumes manually."
     fi
 else
     echo "Warning: Failed to restart PipeWire/WirePlumber. Run manually:"
     echo "systemctl --user restart pipewire wireplumber"
-fi
+fimm
