@@ -12,7 +12,7 @@ KSRC_VER=""
 TARGET_KVER=$(uname -r)
 DKMS_SRC="/usr/src/${PKG_NAME}-${PKG_VER}"
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-PATCH_FILE="${SCRIPT_DIR}/cs420x-complete.patch"
+PATCH_FILE="${SCRIPT_DIR}/cs420x-basic.patch"
 TARBALL=""
 UNINSTALL=0
 
