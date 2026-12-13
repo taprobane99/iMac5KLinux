@@ -72,12 +72,10 @@ These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro)
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="https://github.com/user-attachments/assets/de255f38-669f-45c0-a255-130bf0746500" alt="Screenshot From 2026-11-29 19-31-27" /><br>
-      <sub><b>Flat response (tuned on 2017 4K iMac)</b></sub>
+      <img src="https://github.com/user-attachments/assets/03e62521-c637-4629-81b3-52d74e0558a6" alt="Screenshot From 2026-11-29 19-31-27" /><br>
     </td>
     <td align="center" width="50%">
-      <img src="https://github.com/user-attachments/assets/eed75432-8a44-4677-8aa6-6ef91c7bc1cf" alt="Screenshot From 2026-11-29 20-54-15" /><br>
-      <sub><b>Flat response (tuned on late 2015 5K iMac)</b></sub>
+      <img src="https://github.com/user-attachments/assets/56bead2b-7555-436f-830c-3edcf0889bc9" alt="Screenshot From 2026-11-29 20-54-15" /><br>
     </td>
   </tr>
 </table>
@@ -127,7 +125,7 @@ drag the .sh file into a terminal window and press enter
 
 ## Notes
 
-Retina iMac webcams have onboard image processing so don't need extra calibration files. Apple doesn't use crosstalk cancellation on iMacs (probably as they have downfiring speakers).
+Retina iMac webcams have onboard image processing so don't need extra calibration files. Apple doesn't use crosstalk cancellation in their DSP for iMacs.
 
 ## Credits
 
