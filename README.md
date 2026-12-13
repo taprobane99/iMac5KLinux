@@ -83,10 +83,6 @@ These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro)
 </table>
 <br>
 
-Crosstalk cancellation algorithms have less effect on iMacs due to the downfiring speaker design, however if you install EasyEffects (https://flathub.org/en/apps/com.github.wwmm.easyeffects) and add the Crosstalk Canceller Effect it will subtly improve some audio tracks. This is based on the Recursive Ambiophonic Crosstalk Elimination (RACE) technique which may be similar to how macOS cancels crosstalk.
-
-<img width="49%" alt="Screenshot From 2026-12-03 23-31-09" src="https://github.com/user-attachments/assets/b8b4f15e-4aef-4ad2-a54f-de614aabf414" />
-
 ## WiFi
 
 Late 2015-2017 iMacs with the Broadcom 43602 WiFi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
@@ -128,6 +124,10 @@ drag the .sh file into a terminal window and press enter
 (add curve = 45:3,65:7,74:18,82:32,88:50,94:75,100:100 and min_fan1_speed = 850 to etc/mbpfan.conf)
 - https://github.com/aunetx/blur-my-shell for Liquid Glass
 - https://github.com/kem-a/kiwi-kemma for adding some macOS features to Ubuntu
+
+## Notes
+
+Retina iMac webcams have onboard image processing so don't need extra calibration files. Apple doesn't use crosstalk cancellation on iMacs (probably as they have downfiring speakers).
 
 ## Credits
 
