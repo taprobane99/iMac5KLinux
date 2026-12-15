@@ -20,7 +20,7 @@ if [[ "$MODEL" != iMac* ]]; then
     exit 1
 fi
 
-FLAGS=("intel_iommu=on" "iommu=pt")
+FLAGS=("iommu=pt") # actually only needed for 2017 imac
 if [[ "$MODEL" == "iMac17,1" ]]; then
     FLAGS=("amdgpu.ppfeaturemask=0xfff7bbff" "${FLAGS[@]}")
 fi
