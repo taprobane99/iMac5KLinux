@@ -81,6 +81,10 @@ These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro)
 </table>
 <br>
 
+### Microphone Beamformer
+
+There is a simple Beamformer plugin to remove background noise on any 27" iMac from late 2012-late 2015 in the Beamformer folder. Using the script to adjust the microphone spacing parameter it can also be used on any 21.5" iMac from late 2012-late 2015. From 2017-2019 iMacs have a single microphone so don't require beamforming.
+
 ## WiFi
 
 Late 2015-2017 iMacs with the Broadcom 43602 WiFi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
