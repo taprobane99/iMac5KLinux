@@ -104,9 +104,11 @@ Ubuntu still uses outline font hinting on HiDPI displays. Some non-GTK apps stil
 
 ## Belkin Thunderbolt dock USB ports
 
-These kernel parameters allow access to the USB ports/SD card reader/headphone jack on my Belkin TB3 Dock Pro (might work for other docks)
+Run `iMac5K-ThunderboltDockFix.sh` if the USB ports/SD card reader/headphone jack sometimes don't appear on a Belkin TB3 Dock Pro (might work for other docks)
 
-``
+## SD Card Reader
+
+Run `iMac5KFixSDCardReader.sh` (only tested on late 2015 5K iMac) to fix the sd card reader.
 
 ## Suspend
 
