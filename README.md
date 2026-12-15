@@ -79,7 +79,6 @@ These tuning files are compatible with late 2015-2020 iMacs (excluding iMac Pro)
     </td>
   </tr>
 </table>
-<br>
 
 ### Microphone Beamformer
 
