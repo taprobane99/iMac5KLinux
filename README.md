@@ -135,4 +135,4 @@ Retina iMac webcams have onboard image processing so don't need extra calibratio
 
 Thanks to the AI-assisted (Claude) discovery at https://github.com/mcirsta/linux-imac-5k/tree/pro1-apple5k-logging which I used to generate my 1,500 line kernel 7.0 patch. My new kernel 7.3 patch is reduced to 50 lines with a combination of human-editing and AI suggestions (Google Gemini). Thanks to Timur Kristóf, https://github.com/MarkPronkin/, and https://github.com/ahmadtv for input, code review, feedback.
 
-Asahi Audio from which I adapted my speaker tuning: https://github.com/AsahiLinux/asahi-audio. Andreas Heider for the EFI binary to unlock Apple iGPUs https://github.com/0xbb/apple_set_os.efi.
+Asahi Audio from which I adapted my speaker tuning: https://github.com/AsahiLinux/asahi-audio. Andreas Heider for the EFI binary to unlock Apple iGPUs https://github.com/0xbb/apple_set_os.efi. The microphone beamformer code uses the algorithms in this thesis: https://www2.spsc.tugraz.at/www-archive/downloads/MasterThesis.pdf.
