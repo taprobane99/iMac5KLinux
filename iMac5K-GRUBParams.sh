@@ -20,7 +20,7 @@ if [[ "$MODEL" != iMac* ]]; then
     exit 1
 fi
 
-FLAGS=("iommu=pt") # actually only needed for 2017 imac
+FLAGS=("usbcore.autosuspend=-1" "iommu=pt") # iommu=pt actually only needed for 2017 imac, need pci=hpmmiosize=16M for thunderbolt dock fix
 if [[ "$MODEL" == "iMac17,1" ]]; then
     FLAGS=("amdgpu.ppfeaturemask=0xfff7bbff" "${FLAGS[@]}")
 fi
