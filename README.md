@@ -48,8 +48,8 @@ The Plymouth boot splash now supports tiled displays. This can be tested using `
 
 To fix tiny text in the GRUB menu and root shell run `iMac5K-GRUBFontSize-Ubuntu.sh`.
 
-## Quirks (GPU, WiFi passwords, Bluetooth, Display Brightness)
-To fix a GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks, or Bluetooth isn't available.
+## Quirks (GPU, WiFi passwords, Display Brightness)
+To fix a GPU power management problem that causes slow boot/shutdown and some apps not opening run `iMac5K-GRUBParams.sh`. Also run this if you can't connect to password secured WiFi networks.
 
 To raise max brightness to the macOS level of 500/600 nits (5K/4K) instead of 400/500 nits run `iMac5K-500nitsFix.sh` (this installs a custom ACPI table).
 
@@ -102,9 +102,9 @@ To set Ubuntu to use the wide gamut colourspace (DCI-P3) available with the iMac
 
 Ubuntu still uses outline font hinting on HiDPI displays. Some non-GTK apps still apply subpixel-antialiasing and font hinting on HiDPI displays. To fix these problems run `iMac5K-FontRenderingFix.sh`.
 
-## Belkin Thunderbolt dock USB ports
+## Thunderbolt Dock USB ports
 
-Run `iMac5K-ThunderboltDockFix.sh` if the USB ports/SD card reader/headphone jack sometimes don't appear on a Belkin TB3 Dock Pro (might work for other docks)
+Add `pcie_ports=native` to GRUB (fixed in kernel 7.4).
 
 ## SD Card Reader
 
