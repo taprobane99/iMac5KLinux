@@ -7,7 +7,7 @@ GRUB="/etc/default/grub"
 MODEL=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)
 
 case "$MODEL" in
-	iMac17,1) FLAGS="amdgpu.ppfeaturemask=0xfff7bbff pcie_ports=native" ;; # pcie_ports=native fixed in kernel 7.4
+	iMac17,1) FLAGS="amdgpu.ppfeaturemask=0xfff7bbff pcie_ports=native" ;; # pcie_ports=native fixed in kernel 7.5
 	iMac18,2) FLAGS="iommu=pt" ;;
 	iMac*)    echo "No GRUB parameters required for $MODEL."; exit 0 ;;
 	*)        echo "Unsupported hardware: ${MODEL:-unknown}" >&2; exit 1 ;;
