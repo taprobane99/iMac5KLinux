@@ -104,7 +104,7 @@ Ubuntu still uses outline font hinting on HiDPI displays. Some non-GTK apps stil
 
 ## Thunderbolt Dock USB ports
 
-Add `pcie_ports=native` to GRUB (fixed in kernel 7.4).
+Add `pcie_ports=native` to GRUB (fixed in kernel 7.5).
 
 ## SD Card Reader
 
