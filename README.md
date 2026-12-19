@@ -86,7 +86,7 @@ There is a simple Beamformer plugin to remove background noise on any 27" iMac f
 
 ## WiFi
 
-Late 2015-2017 iMacs with the Broadcom 43602 WiFi Card only connect to networks at 40 MHz instead of 80 MHz outside the USA. I have submitted a patch upstream to correct this, doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
+Late 2015-2017 iMacs with the Broadcom 43602 WiFi Card only connect to networks at 40 MHz instead of 80 MHz in many countries. I have submitted a patch upstream to correct this, doubling WiFi speeds on these models. To fix this now run `iMac5K-2015to2017-WifiFix.sh`. The WiFi firmware is also missing but can be obtained by following the instructions in the WiFi folder.
 
 For 2019 iMacs follow this guide for the firmware: https://wiki.t2linux.org/guides/wifi-bluetooth/
 
