@@ -1,0 +1,79 @@
+1. Use REW (Room Eq Wizard) software
+2. Sine frequency sweeps of each of the 4 drivers (2 tweeters and 2 woofers) separately from 100Hz/800Hz to 20kHz
+3. Using the EQ window of REW manually add EQ filters (peaking, 2xhigh pass, 2xlow pass, high shelf) to each driver to flatten its response and create LR4 crossover for the left drivers pair and the right drivers pair.
+4. Sine frequency sweep of all 4 drivers together
+5. Adjust filters in step 3 and repeat step 4 if response is not flat
+6. Generate measurements from filters for all 4 drivers
+7. Save as minimum phase impulse responses for all 4 drivers
+8. Use in the attached iMacAudio.conf pipewire graph
+
+
+make sure umik1 at 100 percent in pavucontrol
+audio install script needs bankstown lsp-plugins-lv2
+
+
+Ubuntu
+Mic setup
+Remove all pipewire .conf files and restart pipewire if necessary
+Make sure sound profile is Built-in Audio Analogue Surround 4.0
+Set UMIK-1 as input in system settings with volume 100%
+Make sure pavu volume control app is closed
+
+REW
+Open REW
+It will say miniDSP UMIK-1 detected, use it for measurement? Press Yes
+Preferences > Preferences
+Input
+UMIK1 [plughw:2,0] or similar
+Make sure you are using the UMIK 0 degree calibration file
+Output
+alsa_playback.java[default]
+
+Measure > Make a Measurement window
+Don't use volume keys use volume slider to control volume
+Tap the volume slider in the same position just before taking a measurement
+sweep 800Hz-20,000Hz tweeters
+sweep 100Hz-20,000Hz woofers
+select use acoustic timing reference - you will hear an extra noise before and after the sweep
+aim for SPL peak of 50 for timing reference, 75 tweeters, 80 woofers (on my iMac this is with speakers at 35%). smaller imac SPL peak only 65.
+right-click on plot > no smoothing > psychoacoustic smoothing after each measurement
+occassionally REW will start the sweep too loud, so keep your finger over the cancel button if the sweep starts going very loud
+occassionally REW will not complete the sweep so it drops out at the higher frequencies - repeat the measurement
+woofer lag is about 0.4 ms
+Look at Impulse for left tweeter, turn on Envelope ETC trace, and zoom in on first 15 ms. set FDW cycles so cycles/2 is the timepoint in the dip after the first spike. IR Windows > Add FDW > 5 cycles for all 4 measurements (7 cycles for small imac). don't add FDW
+Select L+R > Click ALL SPL tab > right click on plot > RMS Average
+Repeat for C+LFE
+Decide crossover frequency. (1.8 kHz for 4K)
+Select RMS Average Tweeters > right click > EQ > EQ Filters button
+apply 2 x HP/LP at crossover freq
+take screnshot of plot and get AI agent to suggest other peaking and shelf filters to flatten frequency response
+adjust manually
+Squash the main 2 or 3 peaks with PK peaking filters centred on the peaks
+don't go above -6 dB and Q of 3, try and aim for low Q and widely spaced filters
+Raise the highs with a HS Q high shelf
+don't go above 3.5 dB
+set 2x HP high pass filter around 3800 Hz, later on you can adjust this down or up a few hundred Hz if there if the full 4 speaker response is not flat there
+don't worry about humps above 10 kHz, the room will filter those out
+play with the PK filter peaks to mnimise the overall spread of the response i.e. difference between highest SPL point and lowest SPL point, over the range of the driver e.g. 2800Hz-20kHz for tweeters and 200-2800Hz for woofers, aim for 8 SPL
+save filter set as tweeters
+back to main window
+right click on L > EQ > EQ filters > load tweeters filter set > Filter Tasks > generate measurement from filters
+repeat for R
+repeat whole process for RMS Average Woofers, only targetting above 300hz?
+
+multiple L*Filters L and C*Filters C using arithmetic
+set FDW cycles 5 on both these traces
+right click all spl plot > alignment tool > select woofer total for top and tweeter total for bottom
+zoom in with mouse wheel on crossover point in top plot
+solid black line should be closest to dotted black line at crossover point as you do fine delay adjustment
+uncheck remove time delay
+add gain on woofer to match later value in iMacAudio.conf (opt)
+place cursor to align at crossover freq
+fine delay adjustment, delay is about 0.16ms on tweeter 0.14ms on small imac
+now load C Filters and L Filters in alignment tool and export only tweeters? as aligned copy with 0.16ms
+repeat for R and LFE with same delay
+export all 4 as measured IR, t=0 at 0, 2k sample count
+
+load imacaudio.conf and measure L+R 200-20khz sweep. volume keys won't work so set system volume low
+
+AI - take screenshots of your eq filters and ask "how can i flatten this better"?
