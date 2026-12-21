@@ -100,4 +100,4 @@ Select *Yes* when prompted to make hardware available on next shutdown. Reboot t
 Locate the ``BroadcomWirelessWin8x64.exe`` that was copied in
 the earlier step and execute the file. Go through the driver installation process.
 
-Now run ``capture-brcmfmac43602-nvram.sh``
+Now run https://github.com/taprobane99/iMac5KLinux/blob/main/WiFi/capture-brcmfmac43602-nvram.sh
