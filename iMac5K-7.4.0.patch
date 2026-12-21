@@ -1,0 +1,210 @@
+diff -urN linux-7.4/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c linux-7.4-patched/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
+--- linux-7.4/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c	2026-12-21 19:29:39.433667539 +0000
+@@ -929,9 +929,11 @@
+ 	} else {
+ 		u32 viewport = RREG32(mmVIEWPORT_SIZE);
+ 
+-		size = (REG_GET_FIELD(viewport, VIEWPORT_SIZE, VIEWPORT_HEIGHT) *
+-			REG_GET_FIELD(viewport, VIEWPORT_SIZE, VIEWPORT_WIDTH) *
+-			4);
++		size = REG_GET_FIELD(viewport, VIEWPORT_SIZE, VIEWPORT_HEIGHT) *
++		       RREG32(mmGRPH_PITCH) * 4;
++		if (size)
++			size += RREG32(mmGRPH_PRIMARY_SURFACE_ADDRESS) -
++				lower_32_bits(adev->gmc.vram_start);
+ 	}
+ 
+ 	return size;
+diff -urN linux-7.4/drivers/gpu/drm/amd/amdgpu/gmc_v8_0.c linux-7.4-patched/drivers/gpu/drm/amd/amdgpu/gmc_v8_0.c
+--- linux-7.4/drivers/gpu/drm/amd/amdgpu/gmc_v8_0.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/amdgpu/gmc_v8_0.c	2026-12-21 19:29:42.165823322 +0000
+@@ -1037,9 +1037,11 @@
+ 	} else {
+ 		u32 viewport = RREG32(mmVIEWPORT_SIZE);
+ 
+-		size = (REG_GET_FIELD(viewport, VIEWPORT_SIZE, VIEWPORT_HEIGHT) *
+-			REG_GET_FIELD(viewport, VIEWPORT_SIZE, VIEWPORT_WIDTH) *
+-			4);
++		size = REG_GET_FIELD(viewport, VIEWPORT_SIZE, VIEWPORT_HEIGHT) *
++		       RREG32(mmGRPH_PITCH) * 4;
++		if (size)
++			size += RREG32(mmGRPH_PRIMARY_SURFACE_ADDRESS) -
++				lower_32_bits(adev->gmc.vram_start);
+ 	}
+ 
+ 	return size;
+diff -urN linux-7.4/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c linux-7.4-patched/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+--- linux-7.4/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c	2026-12-21 19:30:12.835515287 +0000
+@@ -1612,6 +1612,23 @@
+ }
+ EXPORT_IF_KUNIT(dm_destroy_cached_state);
+ 
++static void amdgpu_dm_apple_imac_unlatch(struct dc *dc)
++{
++	const u8 zeros[3] = { 0 };
++
++	for (int i = 0; i < dc->link_count; i++) {
++		struct dc_link *link = dc->links[i];
++
++		if (link->apple_imac_peer) {
++			core_link_write_dpcd(link, DP_SOURCE_TABLE_REVISION, zeros, 3);
++			core_link_write_dpcd(link, DP_EDP_CONFIGURATION_SET, zeros, 1);
++			core_link_write_dpcd(link, 0x4F1, zeros, 1);
++			core_link_write_dpcd(link->apple_imac_peer, 0x4F1, zeros, 1);
++			break;
++		}
++	}
++}
++
+ static int dm_suspend(struct amdgpu_ip_block *ip_block)
+ {
+ 	struct amdgpu_device *adev = ip_block->adev;
+@@ -1679,6 +1696,8 @@
+ 
+ 	amdgpu_dm_hpd_rx_irq_work_suspend(dm);
+ 
++	amdgpu_dm_apple_imac_unlatch(dm->dc);
++
+ 	dc_set_power_state(dm->dc, DC_ACPI_CM_POWER_STATE_D3);
+ 
+ 	if (dm->dc->caps.ips_support && adev->in_s0ix)
+diff -urN linux-7.4/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c linux-7.4-patched/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c
+--- linux-7.4/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c	2026-12-21 19:32:11.911140496 +0000
+@@ -29,6 +29,7 @@
+ #include <linux/string.h>
+ #include <linux/acpi.h>
+ #include <linux/i2c.h>
++#include <linux/dmi.h>
+ 
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_probe_helper.h>
+@@ -173,6 +174,31 @@
+ 		drm_dbg_driver(dev, "Force FreeSync min to 60 Hz on panel id %X\n", panel_id);
+ 		edid_caps->panel_patch.force_freesync_min_hz = 60;
+ 		break;
++	/*
++	 * Workaround for Apple 21.5" 4K and 27" 5K iMac 2x1 tiled panels
++	 * (eDP root + secondary DP). Point secondary->apple_imac_peer to root
++	 * so detection/suspend can latch/unlatch the TCON via DPCD; match both
++	 * single/tiled IDs and gate on eDP so only root sets the peer.
++	 * IDs (Single/Tiled): iMac15,1 (AE01/02), iMac17,1 (AE05/06),
++	 * iMac18,3 (AE11/12), iMac18,2/19,2 (AE19/1A), iMac19,1 (AE25/26);
++	 * TODO (DCE >= 12): iMac19,1/19,2 Vega, iMacPro1,1 (AE1D/1E),
++	 * iMac20,x (AE31/32, AE35/36).
++	 */
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE01):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE02):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE05):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE06):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE11):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE12):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE19):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE1A):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE25):
++	case drm_edid_encode_panel_id('A', 'P', 'P', 0xAE26):
++		if (link->connector_signal == SIGNAL_TYPE_EDP &&
++		    link->ctx->dce_version < DCE_VERSION_12_0 &&
++		    (link->link_index ^ 1) < link->dc->link_count)
++			link->dc->links[link->link_index ^ 1]->apple_imac_peer = link;
++		break;
+ 	default:
+ 		return;
+ 	}
+@@ -1300,6 +1326,15 @@
+ 	if (link->dc->hwss.prepare_ddc)
+ 		link->dc->hwss.prepare_ddc(link);
+ 
++	if (link->connector_signal == SIGNAL_TYPE_EDP &&
++	    link->ctx->dce_version < DCE_VERSION_12_0 &&
++	    dmi_match(DMI_SYS_VENDOR, "Apple Inc.")) {
++		const char *product = dmi_get_system_info(DMI_PRODUCT_NAME);
++
++		if (product && str_has_prefix(product, "iMac"))
++			dm_helpers_dp_write_dpcd(ctx, link, 0x4F1, &(const uint8_t){1}, 1);
++	}
++
+ 	dm_helpers_wait_for_edid_ready(link, ddc);
+ 
+ 	/* some dongles read edid incorrectly the first time,
+diff -urN linux-7.4/drivers/gpu/drm/amd/display/dc/clk_mgr/dce100/dce_clk_mgr.c linux-7.4-patched/drivers/gpu/drm/amd/display/dc/clk_mgr/dce100/dce_clk_mgr.c
+--- linux-7.4/drivers/gpu/drm/amd/display/dc/clk_mgr/dce100/dce_clk_mgr.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/display/dc/clk_mgr/dce100/dce_clk_mgr.c	2026-12-21 19:29:46.930092720 +0000
+@@ -320,6 +320,9 @@
+ {
+ 	struct dm_pp_display_configuration *pp_display_cfg = &context->pp_display_cfg;
+ 
++	pp_display_cfg->all_displays_in_sync =
++		context->bw_ctx.bw.dce.all_displays_in_sync;
++
+ 	dce110_fill_display_configs(context, pp_display_cfg);
+ 
+ 	if (memcmp(&dc->current_state->pp_display_cfg, pp_display_cfg, sizeof(*pp_display_cfg)) !=  0)
+diff -urN linux-7.4/drivers/gpu/drm/amd/display/dc/dc.h linux-7.4-patched/drivers/gpu/drm/amd/display/dc/dc.h
+--- linux-7.4/drivers/gpu/drm/amd/display/dc/dc.h	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/display/dc/dc.h	2026-12-21 19:29:48.590185934 +0000
+@@ -2001,6 +2001,7 @@
+ 	bool skip_implict_edp_power_control;
+ 	bool forced_psr_active;
+ 	enum backlight_control_type backlight_control_type;
++	struct dc_link *apple_imac_peer;
+ };
+ 
+ struct dc {
+diff -urN linux-7.4/drivers/gpu/drm/amd/display/dc/link/link_detection.c linux-7.4-patched/drivers/gpu/drm/amd/display/dc/link/link_detection.c
+--- linux-7.4/drivers/gpu/drm/amd/display/dc/link/link_detection.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/display/dc/link/link_detection.c	2026-12-21 19:29:50.614299179 +0000
+@@ -1630,6 +1630,11 @@
+ 		}
+ 	}
+ 
++	if (*type == dc_connection_none && link->apple_imac_peer) {
++		core_link_write_dpcd(link->apple_imac_peer, 0x4F1, &(const uint8_t){1}, 1);
++		*type = dc_connection_single;
++	}
++
+ 	return true;
+ }
+ 
+diff -urN linux-7.4/drivers/gpu/drm/amd/display/dc/link/protocols/link_dp_capability.c linux-7.4-patched/drivers/gpu/drm/amd/display/dc/link/protocols/link_dp_capability.c
+--- linux-7.4/drivers/gpu/drm/amd/display/dc/link/protocols/link_dp_capability.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/display/dc/link/protocols/link_dp_capability.c	2026-12-21 19:29:54.846534561 +0000
+@@ -1496,6 +1496,10 @@
+ 				link->dc->vendor_signature.data.raw,
+ 				sizeof(link->dc->vendor_signature.data.raw));
+ 	}
++
++	if (link->apple_imac_peer)
++		core_link_write_dpcd(link, DP_SOURCE_TABLE_REVISION,
++				     (const uint8_t[]){0x04, 0x1d, 0x03}, 3);
+ }
+ 
+ void dpcd_write_cable_id_to_dprx(struct dc_link *link)
+diff -urN linux-7.4/drivers/gpu/drm/amd/display/dc/resource/dce100/dce100_resource.c linux-7.4-patched/drivers/gpu/drm/amd/display/dc/resource/dce100/dce100_resource.c
+--- linux-7.4/drivers/gpu/drm/amd/display/dc/resource/dce100/dce100_resource.c	2026-12-20 20:38:16.000000000 +0000
++++ linux-7.4-patched/drivers/gpu/drm/amd/display/dc/resource/dce100/dce100_resource.c	2026-12-21 19:29:55.526572188 +0000
+@@ -888,6 +888,14 @@
+ 		/* TODO implement when needed but for now hardcode max value*/
+ 		context->bw_ctx.bw.dce.dispclk_khz = 681000;
+ 		context->bw_ctx.bw.dce.yclk_khz = 250000 * MEMORY_TYPE_MULTIPLIER_CZ;
++		context->bw_ctx.bw.dce.all_displays_in_sync = context->stream_count > 1;
++		for (i = 1; i < context->stream_count; i++) {
++			if (!resource_are_streams_timing_synchronizable(
++				    context->streams[0], context->streams[i])) {
++				context->bw_ctx.bw.dce.all_displays_in_sync = false;
++				break;
++			}
++		}
+ 	} else {
+ 		/* On DCE 6.0 and 6.4 the PLL0 is both the display engine clock and
+ 		 * the DP clock, and shouldn't be turned off. Just select the display
+@@ -900,6 +908,7 @@
+ 			context->bw_ctx.bw.dce.dispclk_khz = 0;
+ 
+ 		context->bw_ctx.bw.dce.yclk_khz = 0;
++		context->bw_ctx.bw.dce.all_displays_in_sync = false;
+ 	}
+ 
+ 	return DC_OK;
