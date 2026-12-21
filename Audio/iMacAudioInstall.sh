@@ -2,19 +2,37 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}"
+
 TARGET_PROFILE="output:analog-surround-40+input:analog-stereo"
-TARGET_PROFILE_LABEL="Analogue Surround 4.0 Output + Analogue Stereo Input"
+TARGET_PROFILE_LABEL="Analog Surround 4.0 Output + Analog Stereo Input"
 TARGET_SINK_NAME="iMac Speakers"
 TARGET_SINK_NODE="audio_effect.iMac-convolver"
 TARGET_SINK_VOLUME="0.50"
 TARGET_MIC_LABEL="iMac Microphone"
-HW_SINK_NAME="Built-in Audio Analogue Surround 4.0"
-HW_SINK_NODE="analog-surround-40"
+HW_SINK_NAME="Built-in Audio Analog Surround 4.0"
 HW_SINK_VOLUME="1.0"
 
 echo "--- Audio Configuration Installer ---"
 echo "Targeting user: $(id -un) ($HOME)"
 echo "-------------------------------------"
+
+detect_hda_pci() {
+    local card id
+    for card in /sys/class/sound/card*; do
+        [ -r "$card/id" ] && [ -L "$card/device" ] || continue
+        read -r id < "$card/id"
+        if [ "$id" = "PCH" ]; then
+            basename "$(readlink -f "$card/device")"
+            return 0
+        fi
+    done
+    case "$PRODUCT_NAME" in
+        iMac15,1|iMac16,2) echo "0000:00:1b.0" ;;
+        *)                 echo "0000:00:1f.3" ;;
+    esac
+}
 
 find_profile_info() {
     command -v pw-dump >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || return 1
@@ -22,38 +40,39 @@ find_profile_info() {
 import json, sys
 try: objs = json.load(sys.stdin)
 except Exception: sys.exit(0)
+target_prof, target_card = sys.argv[1], sys.argv[2]
 for o in objs:
     info = o.get("info") or {}
     props = info.get("props") or {}
-    if o.get("type") != "PipeWire:Interface:Device" or props.get("media.class") != "Audio/Device" or not (props.get("device.name") or "").startswith("alsa_card.pci-"):
+    dev_name = props.get("device.name") or ""
+    if o.get("type") != "PipeWire:Interface:Device" or props.get("media.class") != "Audio/Device":
+        continue
+    if target_card:
+        if dev_name != target_card:
+            continue
+    elif not dev_name.startswith("alsa_card.pci-"):
         continue
     params = info.get("params") or {}
     cur = (params.get("Profile") or [{}])[0]
     cur_name = cur.get("name", "") if isinstance(cur, dict) else ""
     for p in params.get("EnumProfile") or []:
-        if p.get("name") == sys.argv[1] and p.get("available") != "no":
-            print(o["id"], p["index"], int(cur_name == sys.argv[1]))
+        if p.get("name") == target_prof and p.get("available") != "no":
+            print(o["id"], p["index"], int(cur_name == target_prof))
             sys.exit(0)
-' "$1"
+' "$1" "$2"
 }
 
 find_sink_id() {
-    { wpctl status 2>/dev/null; wpctl status -n 2>/dev/null; } | awk -v desc="$1" -v node="$2" '
+    { wpctl status -n 2>/dev/null; wpctl status 2>/dev/null; } | awk -v desc="$1" -v node="$2" '
         /^Audio/ { in_audio = 1; section = ""; next }
         /^[A-Z]/ { in_audio = 0; section = "" }
         in_audio && /Sinks:/ { section = "sinks"; next }
         in_audio && /Filters:/ { section = "filters"; next }
         in_audio && /(Devices:|Sources:|Streams:|Endpoints:)/ { section = ""; next }
         (section == "sinks" || (section == "filters" && index($0, "[Audio/Sink]"))) && \
-        ((desc != "" && index($0, desc)) || (node != "" && index($0, node))) && \
+        ((node != "" && index($0, node)) || (desc != "" && index($0, desc))) && \
         match($0, /[0-9]+\./) { print substr($0, RSTART, RLENGTH - 1); exit }
     '
-}
-
-append_acp_jack() {
-    local dest="$ACP_USER_PATHS/$1" jack="$2"
-    grep -Fq "[$jack]" "$dest" && return
-    printf '\n[%s]\nstate.plugged = %s\nstate.unplugged = %s\n' "$jack" "$3" "$4" >> "$dest"
 }
 
 set_sink_vol() {
@@ -78,7 +97,11 @@ esac
 
 CONF_FILE="${IMAC_TYPE}iMacAudio.conf"
 FIR_SUBDIR="${IMAC_TYPE}-FIRs"
-echo "Detected $IMAC_TYPE iMac: $PRODUCT_NAME"
+HDA_PCI="$(detect_hda_pci)"
+HDA_PCI_NODE="${HDA_PCI//:/_}"
+HDA_CARD_NAME="alsa_card.pci-${HDA_PCI_NODE}"
+HW_SINK_NODE="alsa_output.pci-${HDA_PCI_NODE}.analog-surround-40"
+echo "Detected $IMAC_TYPE iMac: $PRODUCT_NAME (HDA PCI: $HDA_PCI)"
 
 DRIVER_INFO=()
 case "$PRODUCT_NAME" in
@@ -116,20 +139,22 @@ else
 fi
 
 # 3. User-level PipeWire config (remove legacy iMacAudio.conf if present)
-PW_CONF_DIR="$HOME/.config/pipewire/pipewire.conf.d"
+PW_CONF_DIR="$CONFIG_DIR/pipewire/pipewire.conf.d"
 [ -f "$PW_CONF_DIR/iMacAudio.conf" ] && echo "Removing legacy config $PW_CONF_DIR/iMacAudio.conf..." && rm -f "$PW_CONF_DIR/iMacAudio.conf"
 if [ -f "$SCRIPT_DIR/$CONF_FILE" ]; then
-    echo "Installing $CONF_FILE to $PW_CONF_DIR/$CONF_FILE..."
-    mkdir -p "$PW_CONF_DIR" && cp "$SCRIPT_DIR/$CONF_FILE" "$PW_CONF_DIR/$CONF_FILE"
+    echo "Installing $CONF_FILE to $PW_CONF_DIR/$CONF_FILE (target: $HW_SINK_NODE)..."
+    mkdir -p "$PW_CONF_DIR"
+    sed "s|\"alsa_output\.pci-[^\"]*\.analog-surround-40\"|\"$HW_SINK_NODE\"|" "$SCRIPT_DIR/$CONF_FILE" > "$PW_CONF_DIR/$CONF_FILE"
 else
     echo "Warning: Source file '$SCRIPT_DIR/$CONF_FILE' not found. Skipping."
 fi
 
 # 4. User-level WirePlumber config (no-pause + automatic sink priority switching)
-WP_CONF_DIR="$HOME/.config/wireplumber/wireplumber.conf.d"
+WP_CONF_DIR="$CONFIG_DIR/wireplumber/wireplumber.conf.d"
 mkdir -p "$WP_CONF_DIR"
+rm -f "$WP_CONF_DIR/50-nopause.conf"
 echo "Installing WirePlumber configs to $WP_CONF_DIR..."
-cat <<'EOF' > "$WP_CONF_DIR/50-nopause.conf"
+cat <<'EOF' > "$WP_CONF_DIR/50-no-pause.conf"
 wireplumber.settings = {
   linking.pause-playback = false
 }
@@ -138,44 +163,73 @@ cat <<'EOF' > "$WP_CONF_DIR/51-imac-priorities.conf"
 monitor.alsa.rules = [
   {
     matches = [
-      { node.name = "~alsa_output.pci-.*\\.analog-stereo$" }
-      { node.name = "~alsa_output.pci-.*\\.iec958-stereo$" }
+      { node.name = "~alsa_output\\.pci-.*\\.analog-stereo$" }
     ]
     actions = {
       update-props = {
-        priority.driver = 2000
         priority.session = 2000
+      }
+    }
+  }
+  {
+    matches = [
+      { node.name = "~alsa_output\\.pci-.*\\.iec958-stereo$" }
+    ]
+    actions = {
+      update-props = {
+        priority.session = 2010
       }
     }
   }
 ]
 EOF
 
-# 5. User-level ALSA Card Profile overrides (mic label + iMac17,1 jack rules)
+# 5. User-level ALSA Card Profile overlays (mic label + iMac17,1 jack rules)
 ACP_SYS_PATHS="/usr/share/alsa-card-profile/mixer/paths"
-ACP_USER_PATHS="$HOME/.config/alsa-card-profile/mixer/paths"
+ACP_USER_PATHS="$CONFIG_DIR/alsa-card-profile/mixer/paths"
 mkdir -p "$ACP_USER_PATHS"
+# Remove obsolete full copy of analog-output.conf.common (absolute .include overlays below replace it)
+rm -f "$ACP_USER_PATHS/analog-output.conf.common"
 
 if [ "$PRODUCT_NAME" = "iMac17,1" ]; then
-    echo "Installing iMac17,1 ALSA Card Profile overrides to $ACP_USER_PATHS..."
-    for entry in "iec958-stereo-output.conf:yes:no" "analog-output.conf.common:no:unknown" "analog-output-speaker.conf:no:unknown"; do
-        IFS=: read -r f plugged unplugged <<< "$entry"
-        [ -f "$ACP_SYS_PATHS/$f" ] && cp "$ACP_SYS_PATHS/$f" "$ACP_USER_PATHS/" && append_acp_jack "$f" "Jack SPDIF" "$plugged" "$unplugged"
-    done
+    echo "Installing iMac17,1 ALSA Card Profile overlays to $ACP_USER_PATHS..."
+    if [ -f "$ACP_SYS_PATHS/analog-output-speaker.conf" ]; then
+        cat <<EOF > "$ACP_USER_PATHS/analog-output-speaker.conf"
+.include $ACP_SYS_PATHS/analog-output-speaker.conf
+
+[Jack SPDIF]
+state.plugged = no
+state.unplugged = unknown
+EOF
+    fi
+    if [ -f "$ACP_SYS_PATHS/iec958-stereo-output.conf" ]; then
+        cat <<EOF > "$ACP_USER_PATHS/iec958-stereo-output.conf"
+.include $ACP_SYS_PATHS/iec958-stereo-output.conf
+
+[Jack SPDIF]
+state.plugged = yes
+state.unplugged = no
+EOF
+    fi
 fi
 
 if [ -f "$ACP_SYS_PATHS/analog-input-internal-mic.conf" ]; then
-    echo "Installing analog-input-internal-mic.conf ('$TARGET_MIC_LABEL') to $ACP_USER_PATHS..."
-    awk -v desc="$TARGET_MIC_LABEL" '
-        function flush_gen() { if (!has_desc) print "description = " desc; if (!has_type) print "type = mic" }
-        /^\[General\][ \t]*$/ { in_gen = 1; has_desc = has_type = 0; print; next }
-        in_gen && /^\[/ { flush_gen(); in_gen = 0 }
-        in_gen && /^[ \t]*description[ \t]*=/ { print "description = " desc; has_desc = 1; next }
-        in_gen && /^[ \t]*type[ \t]*=/ { has_type = 1 }
-        { print }
-        END { if (in_gen) flush_gen() }
-    ' "$ACP_SYS_PATHS/analog-input-internal-mic.conf" > "$ACP_USER_PATHS/analog-input-internal-mic.conf"
-    [ "$PRODUCT_NAME" = "iMac17,1" ] && append_acp_jack analog-input-internal-mic.conf "Jack Headset Mic" no unknown
+    echo "Installing analog-input-internal-mic.conf overlay ('$TARGET_MIC_LABEL') to $ACP_USER_PATHS..."
+    cat <<EOF > "$ACP_USER_PATHS/analog-input-internal-mic.conf"
+.include $ACP_SYS_PATHS/analog-input-internal-mic.conf
+
+[General]
+description = $TARGET_MIC_LABEL
+type = mic
+EOF
+    if [ "$PRODUCT_NAME" = "iMac17,1" ]; then
+        cat <<'EOF' >> "$ACP_USER_PATHS/analog-input-internal-mic.conf"
+
+[Jack Headset Mic]
+state.plugged = no
+state.unplugged = unknown
+EOF
+    fi
 fi
 
 # 6. System-level FIR/IRS files (Requires sudo)
@@ -191,12 +245,18 @@ else
     echo "Warning: No .wav files found in '$FIR_DIR'. Skipping."
 fi
 
-# Clear any hard-pinned default sink so priority-based speaker/HP/TOSLINK auto-switching works
-WP_DEFAULT_NODES="$HOME/.local/state/wireplumber/default-nodes"
-if [ -f "$WP_DEFAULT_NODES" ] && grep -q '^default\.configured\.audio\.sink=' "$WP_DEFAULT_NODES"; then
-    echo "Clearing hard-pinned default.configured.audio.sink from WirePlumber state..."
+# Clear hard-pinned default sink/source and stale onboard HDA routes so priority autoswitching works
+WP_DEFAULT_NODES="$STATE_DIR/wireplumber/default-nodes"
+WP_DEFAULT_ROUTES="$STATE_DIR/wireplumber/default-routes"
+HDA_CARD_RE="${HDA_CARD_NAME//./\\.}"
+NEED_WP_STOP=0
+[ -f "$WP_DEFAULT_NODES" ] && grep -qE '^default\.configured\.audio\.(sink|source)' "$WP_DEFAULT_NODES" && NEED_WP_STOP=1
+[ -f "$WP_DEFAULT_ROUTES" ] && grep -q "^${HDA_CARD_RE}:" "$WP_DEFAULT_ROUTES" && NEED_WP_STOP=1
+if [ "$NEED_WP_STOP" -eq 1 ]; then
+    echo "Clearing pinned WirePlumber default nodes and stale $HDA_CARD_NAME routes..."
     systemctl --user stop wireplumber 2>/dev/null || true
-    sed -i '/^default\.configured\.audio\.sink=/d' "$WP_DEFAULT_NODES"
+    [ -f "$WP_DEFAULT_NODES" ] && sed -i -E '/^default\.configured\.audio\.(sink|source)/d' "$WP_DEFAULT_NODES"
+    [ -f "$WP_DEFAULT_ROUTES" ] && sed -i "/^${HDA_CARD_RE}:/d" "$WP_DEFAULT_ROUTES"
 fi
 
 echo "-------------------------------------"
@@ -236,10 +296,10 @@ if ! command -v wpctl >/dev/null 2>&1; then
     exit 0
 fi
 
-echo "Checking Built-in Audio for profile '$TARGET_PROFILE_LABEL'..."
+echo "Checking Built-in Audio ($HDA_CARD_NAME) for profile '$TARGET_PROFILE_LABEL'..."
 PROFILE_INFO=""
 for ((i = 0; i < 20; i++)); do
-    PROFILE_INFO=$(find_profile_info "$TARGET_PROFILE")
+    PROFILE_INFO=$(find_profile_info "$TARGET_PROFILE" "$HDA_CARD_NAME")
     [ -n "$PROFILE_INFO" ] && break
     sleep 0.5
 done
@@ -254,7 +314,13 @@ if [ -n "$PROFILE_INFO" ]; then
         echo "Warning: Failed to set Built-in Audio profile to '$TARGET_PROFILE_LABEL'."
     fi
 else
-    echo "Note: Profile '$TARGET_PROFILE_LABEL' is not currently active (headphones or optical TOSLINK may be plugged in)."
+    WP_DEFAULT_PROFILE="$STATE_DIR/wireplumber/default-profile"
+    if [ -f "$WP_DEFAULT_PROFILE" ] && grep -Fq "$HDA_CARD_NAME=$TARGET_PROFILE" "$WP_DEFAULT_PROFILE"; then
+        echo "Note: Profile '$TARGET_PROFILE_LABEL' is not currently active (headphones or optical TOSLINK plugged in), but is already saved for speaker fallback."
+    else
+        echo "Note: Profile '$TARGET_PROFILE_LABEL' is currently unavailable (headphones or optical TOSLINK may be plugged in)."
+        echo "Unplug headphones/TOSLINK and re-run this script once so WirePlumber saves Surround 4.0 as the speaker profile."
+    fi
 fi
 
 echo "Waiting for '$TARGET_SINK_NAME' and '$HW_SINK_NAME' sinks..."
