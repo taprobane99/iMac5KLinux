@@ -7,7 +7,7 @@ Intel Retina 4K/5K iMacs can only use 4K UHD (3840x2160) resolution with the exi
 Simple one-click script `iMac5K-DKMSModule-Install.sh` to download, build, and install iMac tiling support as a DKMS Module on iMacs. You need to install
 the normal OS first e.g. https://ubuntu.com/download/desktop
 
-Works on Ubuntu 26.04 LTS and 26.10. May work on Mint, Zorin, and other Debian distros. Kernel 7.3+ and Mesa 26.3+ recommended.
+Works on Ubuntu 26.04 LTS and 26.10. May work on Mint, Zorin, and other Debian distros. Kernel 7.3+ and Mesa 26.3+ recommended. The module can be pre-installed before installing kernel 7.4 if you are doing a manual kernel 7.3 -> 7.4 upgrade.
 
 Works on all Retina iMacs except the 2020 iMac and iMacs with VEGA GPUs.
 
